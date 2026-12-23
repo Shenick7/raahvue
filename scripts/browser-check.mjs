@@ -46,6 +46,16 @@ const result=await page.evaluate(async()=>{
   const raw=read();api.setPreset("auto");
   for(let i=0;i<30;i++)await frame();
   const auto=read();
+  api.setPreset("focus");
+  for(let i=0;i<10;i++)await frame();
+  const focus=read();
+  const stable=read();
+  for(let i=0;i<8;i++)await frame();
+  const repeated=read();
+  api.setCompare(true);api.setSplit(0.5);
+  await frame();await frame();
+  const wipe=read();
+  api.setCompare(false);
   // A lamp must remain brighter than its halo, even at maximum glare
   // suppression. Use a fresh source to reset the temporal accumulator.
   const lamp = document.createElement("canvas");
@@ -62,13 +72,13 @@ const result=await page.evaluate(async()=>{
   input.dispatchEvent(new Event("change"));
   for(let i=0;i<60&&api.getState().source!=="image";i++) await frame();
   const levels={};
-  for(const mode of ["night","dense","auto"]){
+  for(const mode of ["night","dense","auto","focus","light","rain"]){
     api.setPreset(mode);
     for(let i=0;i<8;i++) await frame();
     g.drawImage(canvas,0,0,320,180);
     levels[mode]=[160,189,219,276].map(x=>g.getImageData(x,90,1,1).data[1]);
   }
-  return {samples,raw,auto,levels,version:api.getState().gl.version};
+  return {samples,raw,auto,levels,focus,stable,repeated,wipe,version:api.getState().gl.version};
 });
 console.log("SYNTHETIC",width,JSON.stringify(result));
 if(width===844)assert.equal(result.version,0);
@@ -77,11 +87,25 @@ assert.deepEqual(result.raw,[180,198,180,198]);
 assert.deepEqual(result.samples.slice(0,2),[180,198]);
 assert.ok(result.samples[3]-result.samples[2]>18);
 assert.ok(result.auto[3]-result.auto[2]>18);
+assert.ok(result.focus[3]-result.focus[2]>18,"Focus failed to expand a low contrast step");
+assert.deepEqual(result.wipe.slice(0,2),result.raw.slice(0,2));
+assert.ok(result.wipe.slice(2).every((n,i)=>Math.abs(n-result.repeated[i+2])<=1));
+assert.ok(result.repeated.every((n,i)=>Math.abs(n-result.stable[i])<=1));
+if(width===390)assert.equal(result.version,2);
+if(width===375)assert.equal(result.version,1);
+const mobile=width<900;
+if(mobile) await page.evaluate(()=>document.querySelector("#btnMode").click());
+const focusButton=page.locator(mobile?"#presets [data-preset=focus]":"#railPresets [data-preset=focus]");
+await focusButton.click();
+assert.equal(await focusButton.getAttribute("aria-pressed"),"true");
+assert.equal(await page.evaluate(()=>window.__clearlane.getState().preset),"focus");
+assert.equal(await page.locator('#btnMode').textContent(),"Raah Focus");
 await page.evaluate(()=>document.querySelector("#btnHome").click());
+await page.locator(".demo-summary").click();
 await page.locator("#demoGrid button").first().click();
-await page.waitForFunction(()=>document.querySelector("#cockpitFog").textContent.includes("Demo"));
+await page.waitForFunction(()=>document.querySelector("#simBanner").getAttribute("aria-hidden")==="false");
 await page.evaluate(()=>document.querySelector('button[data-view="planner"]').click());
-await page.waitForFunction(()=>document.querySelector("#plannerCards").textContent.includes("No recommendation"));
+await page.waitForFunction(()=>document.querySelector("#plannerCards").textContent.includes("Choose a route first"));
 assert.equal(await page.locator(".plan-card.best").count(),0);
 assert.deepEqual(errors,[]);
 console.log("PASS offline shell, gate, demo, unavailable planner",width,height);

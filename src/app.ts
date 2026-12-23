@@ -33,6 +33,7 @@ import { applyI18n, displayHazard, t } from "./i18n";
 import { mountEyesGuides, mountSafetyGate } from "./suite/safetyGate";
 
 const TUNE_META: { k: TuneKey; name: string; min: number; max: number; step: number }[] = [
+  { k: "focus", name: "Raah Focus", min: 0, max: 1, step: 0.01 },
   { k: "dehaze", name: "Dehaze", min: 0, max: 1, step: 0.01 },
   { k: "contrast", name: "Contrast", min: 0, max: 1, step: 0.01 },
   { k: "glare", name: "Glare Guard", min: 0, max: 1, step: 0.01 },
@@ -306,6 +307,7 @@ export async function boot(): Promise<void> {
       "6": "lane",
       "7": "amber",
       "8": "off",
+      "9": "focus",
     };
     if (map[e.key]) setPreset(map[e.key]);
     if (e.key === "c" || e.key === "C") toggleCompare();
@@ -329,15 +331,18 @@ export async function boot(): Promise<void> {
   requestAnimationFrame(loop);
   exposeTestApi();
 
+  let previousFrame = 0;
   function loop(now: number): void {
     requestAnimationFrame(loop);
     if (!source) return;
     speed.expire();
     source.tick?.(now);
+    const dt = Math.min(150, now - previousFrame);
+    previousFrame = now;
     if (preset === "auto") {
       const st = pipeline.getStats();
       const target = autoTarget(st.haze, st.luma, st.highlight, params.scale);
-      params = lerpParams(params, target, 0.045);
+      params = lerpParams(params, target, 1 - Math.exp(-dt / 360));
     }
     let ok = false;
     try {
@@ -506,6 +511,7 @@ export async function boot(): Promise<void> {
 
   function stopSource(): void {
     session++;
+    if (preset === "auto") params = autoTarget(0.4, 0.4, 0.1, params.scale);
     gpsRequested = false;
     copilot.reset();
     voice.cancel();
@@ -546,6 +552,7 @@ export async function boot(): Promise<void> {
         const b = document.createElement("button");
         b.textContent = presetLabel(m.id);
         b.title = m.hint;
+        if (m.id === "focus") b.dataset.hint = pipeline instanceof BasicPipeline ? "Local contrast · basic mode" : "Continuous edges · natural colour";
         b.dataset.preset = m.id;
         b.dataset.testid = (hostId === "presets" ? "preset-" : "rail-preset-") + m.id;
         b.addEventListener("click", () => {
@@ -613,9 +620,11 @@ export async function boot(): Promise<void> {
   function syncUi(): void {
     document.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => {
       b.classList.toggle("on", b.dataset.preset === preset);
+      b.setAttribute("aria-pressed", String(b.dataset.preset === preset));
     });
     const modeLabel = preset === "custom" ? t("custom") : presetLabel(preset);
     $("btnMode").textContent = modeLabel;
+    $("btnMode").setAttribute("aria-label", "Change filter. Current filter " + modeLabel);
     document.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => {
       const id = b.dataset.preset as PresetId | undefined;
       if (id && id !== "custom") b.textContent = presetLabel(id);
@@ -636,7 +645,7 @@ export async function boot(): Promise<void> {
     $("btnHud").textContent = t("hud");
     $("btnHudDesk").textContent = t("hud");
     $("btnCompare").textContent = t("compare");
-    $("compareUi").querySelector<HTMLElement>(".enh")!.textContent = preset === "off" ? "RAW" : "FILTER";
+    $("compareUi").querySelector<HTMLElement>(".enh")!.textContent = preset === "off" ? "RAW" : preset === "focus" ? "FOCUS" : "FILTER";
     $("btnCompareDesk").textContent = t("compare");
     $("btnMore").textContent = t("more");
     $("btnDash").textContent = dashcam.active ? t("stopDashcam") : t("dashcam");
@@ -997,6 +1006,7 @@ export async function boot(): Promise<void> {
 
   function presetLabel(id: PresetId): string {
     const keys: Record<string, string> = {
+      focus: "raahFocus",
       auto: "smartAuto",
       light: "lightFog",
       dense: "denseFogMode",
@@ -1074,7 +1084,7 @@ export async function boot(): Promise<void> {
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null") as Saved | null;
       if (!saved) return;
-      if (saved.preset) preset = saved.preset;
+      if (saved.preset && (saved.preset === "custom" || PRESET_META.some(m => m.id === saved.preset))) preset = saved.preset;
       if (saved.p) params = applyTune({ ...params, ...saved.p });
       if (pipeline instanceof BasicPipeline && preset === "lane") preset = "auto";
       if (typeof saved.split === "number") split = clamp(saved.split, 0.04, 0.96);

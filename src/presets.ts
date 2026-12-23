@@ -1,6 +1,7 @@
 import type { PresetId, TuneParams } from "./types";
 
 export const PRESET_META: { id: Exclude<PresetId, "custom">; label: string; hint: string }[] = [
+  { id: "focus", label: "Raah Focus", hint: "Bring out continuous edges in mist and glare" },
   { id: "auto", label: "Smart Auto", hint: "Adapts to haze and light" },
   { id: "light", label: "Light Fog", hint: "Natural color-preserving dehaze" },
   { id: "dense", label: "Dense Fog", hint: "Strong contrast stretch" },
@@ -12,6 +13,7 @@ export const PRESET_META: { id: Exclude<PresetId, "custom">; label: string; hint
 ];
 
 const BASE: TuneParams = {
+  focus: 0,
   dehaze: 0.55,
   contrast: 0.45,
   glare: 0.2,
@@ -35,7 +37,18 @@ function pack(p: Partial<TuneParams>): TuneParams {
 }
 
 export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> = {
+  focus: pack({
+    focus: 1,
+    dehaze: 0.90,
+    glare: 0.48,
+    shadow: 0.30,
+    contrast: 0.62,
+    sharp: 0.18,
+    nr: 0.30,
+    dn: 0.46,
+  }),
   light: pack({
+    focus: 0.24,
     dehaze: 0.48,
     contrast: 0.38,
     glare: 0.18,
@@ -53,6 +66,7 @@ export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> =
     mono: 0,
   }),
   dense: pack({
+    focus: 0.72,
     dehaze: 0.68,
     contrast: 0.5,
     glare: 0.28,
@@ -72,6 +86,7 @@ export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> =
   night: pack({
     dehaze: 0.48,
     contrast: 0.48,
+    focus: 0.48,
     glare: 0.94,
     shadow: 0.32,
     sharp: 0.3,
@@ -87,6 +102,7 @@ export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> =
     mono: 0,
   }),
   rain: pack({
+    focus: 0.45,
     dehaze: 0.5,
     contrast: 0.78,
     glare: 0.98,
@@ -180,6 +196,7 @@ export function autoTarget(haze: number, luma: number, highlight: number, scale:
   const contrast = mix(0.22, 0.62, fog) + night * 0.06;
   return applyTune(
     pack({
+      focus: 0.24 + 0.44 * fog + 0.12 * night,
       dehaze,
       contrast: clamp(contrast, 0, 1),
       glare: clamp(mix(0.16, 0.88, glareAmt), 0, 1),

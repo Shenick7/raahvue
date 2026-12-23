@@ -59,6 +59,7 @@ export class FogPipeline implements FramePipeline {
   private SH = 0;
   private resetAcc = true;
   private frameNo = 0;
+  private window: [number, number] = [0.5, 1];
   private statsPix = new Uint8Array(STATS_W * STATS_H * 4);
   private stats: SceneStats = emptyStats();
   private air = { r: 0.78, g: 0.8, b: 0.82, a: 0.8 };
@@ -105,7 +106,7 @@ export class FogPipeline implements FramePipeline {
     this.buffers = null;
     this.W = 0;
     this.H = 0;
-    this.resetAcc = true;
+    this.resetTemporal();
     this.quad = must(gl.createBuffer(), "buffer");
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -132,6 +133,7 @@ export class FogPipeline implements FramePipeline {
 
   resetTemporal(): void {
     this.frameNo = 0;
+    this.stats = emptyStats();
     this.resetAcc = true;
   }
 
@@ -188,23 +190,28 @@ export class FogPipeline implements FramePipeline {
     this.draw();
     this.blur2(B.dev, B.devT, 3);
 
-    this.use(this.programs.copy);
-    this.target(B.stats);
-    this.bindTex(0, B.accA.t, this.programs.copy.u.uSrc);
-    this.draw();
-
-    if (this.frameNo % 6 === 0) this.readStats();
+    if (this.frameNo % 6 === 0) {
+      this.use(this.programs.copy);
+      this.target(B.stats);
+      this.bindTex(0, B.accA.t, this.programs.copy.u.uSrc);
+      this.draw();
+      this.readStats();
+      const next = contrastWindow(this.stats.hist);
+      const response = this.frameNo === 0 ? 1 : 0.25;
+      this.window = [mix(this.window[0], next[0], response), mix(this.window[1], next[1], response)];
+    }
     this.frameNo++;
 
     const f = this.programs.fin;
     this.use(f);
-    this.target(B.enh);
+    this.target(null);
     this.bindTex(0, B.accA.t, f.u.uAcc);
     this.bindTex(1, this.frameTex, f.u.uRaw);
     this.bindTex(2, B.mean.t, f.u.uMean);
     this.bindTex(3, B.dev.t, f.u.uDev);
     gl.uniform2f(f.u.uTs, 1 / this.W, 1 / this.H);
-    gl.uniform2f(f.u.uWindow, ...contrastWindow(this.stats.hist));
+    gl.uniform2f(f.u.uWindow, ...this.window);
+    gl.uniform1f(f.u.p_focus, params.focus);
     gl.uniform1f(f.u.p_omega, params.omega);
     gl.uniform1f(f.u.p_cgain, params.cgain);
     gl.uniform1f(f.u.p_dn, params.dn);
@@ -220,10 +227,6 @@ export class FogPipeline implements FramePipeline {
     gl.uniform1f(f.u.uOff, off ? 1 : 0);
     this.draw();
 
-    this.use(this.programs.copy);
-    this.target(null);
-    this.bindTex(0, B.enh.t, this.programs.copy.u.uSrc);
-    this.draw();
     return true;
   }
 
@@ -337,7 +340,6 @@ export class FogPipeline implements FramePipeline {
       meanT: this.newTarget(this.SW, this.SH),
       dev: this.newTarget(this.SW, this.SH),
       devT: this.newTarget(this.SW, this.SH),
-      enh: this.newTarget(w, h),
       stats: this.newTarget(STATS_W, STATS_H),
     };
     this.canvas.width = w;
