@@ -130,9 +130,14 @@ uniform sampler2D uRaw;
 uniform sampler2D uMean;
 uniform sampler2D uDev;
 uniform vec2 uTs;
+uniform vec3 uAir;
+uniform float uA;
 uniform float p_focus;
 uniform float p_omega;
 uniform float p_cgain;
+uniform float p_flat;
+uniform float p_expo;
+uniform float p_gam;
 uniform float p_dn;
 uniform float p_edge;
 uniform float p_mono;
@@ -181,75 +186,125 @@ void main(){
     float weight = mix(p_dn * 0.46, 0.82 * isolated + 0.08, p_focus);
     I = mix(raw, neighbours, clamp(weight, 0.0, 0.9));
   }
+  // Extra blur in near-uniform fog so dark-channel recovery does not
+  // turn JPEG grain into crawling blocks.
+  {
+    vec3 n2 =
+      texture2D(uAcc, v + vec2( 2.0, 0.0) * uTs).rgb +
+      texture2D(uAcc, v + vec2(-2.0, 0.0) * uTs).rgb +
+      texture2D(uAcc, v + vec2( 0.0, 2.0) * uTs).rgb +
+      texture2D(uAcc, v + vec2( 0.0,-2.0) * uTs).rgb;
+    float quiet = 1.0 - smoothstep(0.010, 0.038, texture2D(uDev, v).r * 0.25);
+    I = mix(I, n2 / 4.0, quiet * 0.78 * clamp(p_omega, 0.0, 1.0));
+  }
 
-  // Keep luminance ordered through headlight glare. A peak-dependent
-  // divisor used to invert bright lane paint and streetlamp cores.
+  // Physical dark-channel recovery of the atmospheric veil, with a
+  // highlight floor so lamp cores stay brighter than their halos.
   vec4 m = texture2D(uMean, v);
-  float Y = lum(I);
+  float dark = m.r;
   float mean = m.g;
   vec4 field = texture2D(uDev, v);
   float dev = field.r * 0.25;
-  float lit = smoothstep(0.025, 0.18, mean);
-  float g = 1.0 + (p_cgain - 1.0) * 0.34;
-  float detail = Y - mean;
-  float headroom = max(0.0, min(Y, 1.0 - Y));
-  float local = detail / (1.0 + 12.0 * abs(detail) + 5.0 * dev);
-  float amount = lit * (0.65 * p_omega + 0.82 * (g - 1.0));
-  float Yo = Y + clamp(local * amount, -0.50 * headroom, 0.50 * headroom);
+  float support = field.g;
+  float Y = lum(I);
+  float A = max(uA, 0.18);
+  vec3 Air = clamp(uAir, vec3(0.18), vec3(1.0));
+  float omega = clamp(p_omega, 0.0, 1.0);
+  float lamp = smoothstep(0.70, 0.94, Y) * smoothstep(0.015, 0.09, Y - mean);
+  float tMin = mix(0.16, 0.52, lamp);
+  float t = clamp(1.0 - omega * dark / A, tMin, 1.0);
+  t = mix(t, 1.0, lamp * 0.78);
+  vec3 Jrgb = (I - Air) / max(t, 0.16) + Air;
+  float J = mix(Y, (Y - A) / max(t, 0.16) + A, omega);
+  float mJ = mix(mean, (mean - A) / max(t, 0.16) + A, omega);
+  float dJ = mix(dev, dev / max(t, 0.16), omega);
+  float lit = smoothstep(0.025, 0.14, mean);
+  // Gate on the original deviation/support. Recovered dJ grows as t
+  // shrinks, which would otherwise treat uniform fog as texture and
+  // amplify JPEG blocks.
+  float sky = (1.0 - smoothstep(0.008, 0.034, dev))
+            * (1.0 - smoothstep(0.08, 0.30, support));
+  float inv = 0.075 / (dJ + 0.004);
+  float gCap = mix(1.0, max(p_cgain, 1.0), lit * (1.0 - 0.96 * sky));
+  float g = mix(1.0, clamp(inv, 1.0, gCap), lit * (1.0 - sky) * (0.18 + 0.82 * omega));
+  g *= 1.0 + 0.22 * support * lit * (1.0 - sky) * omega;
+  // Flatten bright fog toward mid-grey. Leave dark road and lamp
+  // backgrounds alone so a halo cannot fall below its surround.
+  float flatAmt = p_flat * lit * (1.0 - 0.70 * sky) * (1.0 - lamp) * (0.18 + 0.82 * omega)
+                * smoothstep(0.30, 0.58, mJ);
+  float mOut = mix(mJ, min(mJ, 0.42), flatAmt);
+  float Yo = mOut + (J - mJ) * g;
+  // Suppress recovered grain in near-uniform fog/sky while leaving
+  // gantries, signs, vehicles, and lane edges intact.
+  float grain = sky * omega * (1.0 - lamp);
+  Yo = mix(Yo, mOut, grain * 0.62);
+  // Local bright peaks (lamps, wet speculars) keep at least their input rank.
+  Yo = mix(Yo, max(Yo, Y), lamp);
+  float headroom = max(0.0, min(Yo, 1.0 - Yo));
   // A bounded shadow lift leaves black pixels black.
   Yo += p_shadow * 0.52 * Yo * (1.0 - Yo) * (1.0 - Yo);
   // Smooth shoulder, positive slope even at full glare reduction.
-  Yo -= p_glare * 0.16 * Yo * Yo * Yo;
+  Yo -= p_glare * 0.12 * Yo * Yo * Yo;
   if (p_sharp > 0.001) {
     float hp = Y - 0.25 * (L(vec2(1.0, 0.0)) + L(vec2(-1.0, 0.0)) + L(vec2(0.0, 1.0)) + L(vec2(0.0, -1.0)));
-    Yo += p_sharp * clamp(hp, -0.035, 0.035) * lit;
+    Yo += p_sharp * clamp(hp, -0.040, 0.040) * lit * (1.0 - sky);
   }
   // Boost existing mid-scale markings, softly limiting the gain near
   // lamp cores and very dark regions. No synthetic road geometry.
   vec2 r = vec2(5.0, 0.0);
   float surround = 0.25 * (L(r) + L(-r) + L(r.yx) + L(-r.yx));
   float mid = Y - surround;
+  float detail = Y - mean;
   float edgeWeight = smoothstep(0.005, 0.025, abs(mid));
-  float gain = (0.35 + 0.95 * p_omega + 0.45 * (g - 1.0)) * lit;
-  Yo += clamp(gain * mid * edgeWeight / (1.0 + 10.0 * abs(mid)),
-              -0.32 * headroom, 0.32 * headroom);
+  float markGain = (0.28 + 1.05 * omega + 0.35 * (g - 1.0)) * lit * (1.0 - sky);
+  Yo += clamp(markGain * mid * edgeWeight / (1.0 + 10.0 * abs(mid)),
+              -0.28 * max(headroom, 0.04), 0.28 * max(headroom, 0.04));
   // Raah Focus. Use a smoothly varying gain field so the centre of a
   // stripe is enhanced with its edges even where its own gradient is zero.
   if (p_focus > 0.001) {
-    float support = smoothstep(0.08, 0.44, field.g);
-    float gain = (1.46 + 2.32 * support) * (0.55 + p_omega);
-    gain *= 1.0 / (1.0 + 4.0 * dev);
-    float delta = Y - mean;
+    float focusSupport = smoothstep(0.08, 0.44, support);
+    float focusGain = (1.46 + 2.32 * focusSupport) * (0.55 + omega);
+    focusGain *= 1.0 / (1.0 + 4.0 * dJ);
+    float delta = J - mJ;
     float signal = smoothstep(0.005, 0.055, abs(delta));
-    float quiet = smoothstep(0.008, 0.035, dev);
-    float band = delta * gain * (0.12 + 0.88 * signal) * (0.44 + 0.56 * quiet) / (1.0 + 12.0 * abs(delta));
-    float veil = smoothstep(0.20, 0.78, m.r);
-    float anchor = Y * (1.0 - Y);
-    float tone = -veil * anchor * (0.28 + 0.67 * p_omega);
+    float quiet = smoothstep(0.008, 0.035, dJ);
+    float band = delta * focusGain * (0.12 + 0.88 * signal) * (0.44 + 0.56 * quiet) / (1.0 + 12.0 * abs(delta));
+    float veil = smoothstep(0.20, 0.78, dark);
+    float anchor = Yo * (1.0 - Yo);
+    float tone = -veil * anchor * (0.22 + 0.55 * omega) * (1.0 - sky);
     // Limit spatial gain near the endpoints before applying the
     // tone curve. Very bright lamp cores retain a positive slope.
-    float lift = lit * band * (0.38 + 2.56 * anchor);
-    float room = max(0.001, lift > 0.0 ? 1.0 - Y : Y);
+    float lift = lit * band * (0.38 + 2.56 * anchor) * (1.0 - 0.85 * sky);
+    float room = max(0.001, lift > 0.0 ? 1.0 - Yo : Yo);
     float limit = abs(lift) / room;
     lift /= sqrt(1.0 + limit * limit);
-    float focusY = Y + tone + lift;
+    float focusY = Yo + tone + lift;
     float fineGain = smoothstep(0.012, 0.055, abs(mid)) * sign(mid) * sign(delta);
     focusY += max(fineGain, 0.0) * clamp(mid, -0.065, 0.065) * 0.68 * lit * anchor * 4.0;
-    focusY += p_shadow * 0.6 * anchor * (1.0 - Y);
+    focusY += p_shadow * 0.6 * anchor * (1.0 - Yo);
     focusY -= p_glare * 0.12 * focusY * focusY * focusY;
-    // Retain small-scale detail from the original processing path.
     Yo = mix(Yo, focusY, 0.85 * p_focus);
   }
-  // Stretch narrow histograms without pushing the tails to white or black.
-  float strength = smoothstep(1.0, 2.6, uWindow.y) * p_omega;
-  float x = (Y - uWindow.x) * uWindow.y;
-  float stretch = 0.38 + x / sqrt(1.0 + 4.5 * x * x);
-  Yo = mix(Yo, stretch, strength * 0.84);
-  // Add the same delta to all channels. Preserve signal colours and
-  // prevent one channel clipping before the others.
-  float floorRGB = min(I.r, min(I.g, I.b));
-  float peakRGB = max(I.r, max(I.g, I.b));
-  vec3 K = I + vec3(clamp(Yo - Y, -floorRGB, 1.0 - peakRGB));
+  // Stretch narrow histograms, and compressed fog cores on wide frames.
+  float strength = smoothstep(1.0, 2.6, uWindow.y) * omega;
+  float x = (Yo - uWindow.x) * uWindow.y;
+  float stretch = 0.40 + x / sqrt(1.0 + 4.5 * x * x);
+  Yo = mix(Yo, stretch, strength * 0.72 * (1.0 - lamp));
+  Yo = clamp(Yo * max(p_expo, 0.5), 0.0, 1.25);
+  Yo = pow(clamp(Yo, 0.0, 1.0), clamp(p_gam, 0.45, 1.6));
+  Yo = mix(Yo, max(Yo, Y), lamp);
+  // Restore chroma lost to the white veil, but keep saturated lamps on
+  // their original hue and never let one channel clip ahead of the others.
+  float sat = (max(I.r, max(I.g, I.b)) - min(I.r, min(I.g, I.b))) / max(Y, 0.04);
+  vec3 scaled = I * (Yo / max(Y, 0.02));
+  vec3 recovered = clamp(Jrgb, 0.0, 1.6);
+  float Yj = max(lum(recovered), 0.02);
+  vec3 restored = recovered * (Yo / Yj);
+  float chromaMix = (0.22 + 0.50 * omega) * (1.0 - p_mono) * (1.0 - 0.82 * sat) * (1.0 - lamp) * (1.0 - 0.55 * sky);
+  vec3 K = mix(scaled, restored, chromaMix);
+  float peakK = max(K.r, max(K.g, K.b));
+  K *= peakK > 1.0 ? 1.0 / peakK : 1.0;
+  K = max(K, vec3(0.0));
   K = mix(K, vec3(lum(K)), p_mono);
   if (p_edge > 0.001) {
     float s = 1.5;
