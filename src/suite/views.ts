@@ -15,6 +15,7 @@ export interface SuiteHooks {
   isDemo: () => boolean;
   openInfo: () => void;
   enterCockpitHome: () => void;
+  closeSheets: () => void;
 }
 
 export class SuiteController {
@@ -72,6 +73,7 @@ export class SuiteController {
   }
 
   setView(view: AppView): void {
+    this.hooks.closeSheets();
     this.view = view;
     document.body.dataset.view = view;
     document.getElementById("view-route")?.classList.toggle("hidden", view !== "route");
@@ -193,7 +195,7 @@ export class SuiteController {
   private async install(): Promise<void> {
     const result = await promptInstall();
     const guide = document.getElementById("iosGuide");
-    if (result === "prompted") {
+    if (result === "prompted" || result === "standalone") {
       guide?.classList.add("hidden");
       document.body.classList.remove("guide-open");
       return;
@@ -203,6 +205,8 @@ export class SuiteController {
       if (copy) copy.textContent = t("iosInstall");
       guide?.classList.remove("hidden");
       document.body.classList.add("guide-open");
+      document.getElementById("landing")?.scrollTo(0, 0);
+      document.querySelectorAll<HTMLElement>(".suite").forEach((el) => el.scrollTo(0, 0));
       return;
     }
     this.hooks.toast(t(result === "android" ? "androidInstall" : "manualInstall"));
@@ -364,15 +368,15 @@ export class SuiteController {
         (p) => `<article class="plan-card${p.best ? " best" : ""}" data-testid="plan-${p.hour}">
           <h3>${p.label}${p.best ? ` · ${t("bestWindow")}` : ""}</h3>
           <p>${t("worstVis")}: <b>${formatVis(p.worstVisM)}</b></p>
-          <p>${t("fogRisk")}: <b>${p.fogRisk ?? "—"}% of samples</b></p>
-          <p>${t("rainChance")}: <b>${p.rainChance ?? "—"}% of samples</b></p>
+          <p>${t("fogRisk")}: <b>${p.fogRisk ?? "—"}%</b></p>
+          <p>${t("rainChance")}: <b>${p.rainChance ?? "—"}%</b></p>
           <ol>${p.segments.map((s) => `<li>${s.km.toFixed(0)} km · ${formatVis(s.visibilityM)}${s.foggy ? " · " + fogWord() : ""}</li>`).join("")}</ol>
         </article>`,
       )
       .join("");
     const summary = document.createElement("p");
-    summary.className = "fine";
-    summary.textContent = this.intel.origin.label + " → " + this.intel.destination.label + " · " + this.intel.timezone + " · month-day";
+    summary.className = "plan-summary";
+    summary.textContent = this.intel.origin.label + " → " + this.intel.destination.label + " · " + this.intel.timezone;
     host.prepend(summary);
   }
 

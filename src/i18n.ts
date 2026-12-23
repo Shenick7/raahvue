@@ -99,6 +99,7 @@ const EN: Dict = {
   photoVideo: "Photo or video",
   lanes: "Fixed guide lines",
   routeAhead: "Route ahead",
+  routeAheadToggle: "Toggle route ahead",
   capture: "Capture",
   sideBySide: "A/B export",
   record: "Record",
