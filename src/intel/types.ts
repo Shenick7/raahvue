@@ -23,7 +23,6 @@ export interface Track extends Detection {
 
 export interface VisibilityReading {
   condition: ConditionId;
-  visibilityM: number;
   visibilityLabel: string;
   haze: number;
   luma: number;

@@ -1,0 +1,67 @@
+import {chromium as pw} from "playwright";
+import {preview} from "vite";
+import assert from "node:assert/strict";
+const server=await preview();
+const browser=await pw.launch({args:["--enable-unsafe-swiftshader"]});
+try {
+for(const [width,height] of [[390,844],[844,390],[1280,800],[375,812]]){
+const ctx=await browser.newContext({viewport:{width,height}});
+const page=await ctx.newPage();
+const errors=[];
+page.on("pageerror",e=>errors.push(e.message));
+page.setDefaultTimeout(8000);
+await page.route("https://**/*",r=>r.abort());
+if(width===844)await page.addInitScript(()=>{Object.defineProperty(window,"localStorage",{get(){throw new Error("blocked")}});const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return type.includes("webgl")?null:get.call(this,type,...args)}});
+if(width===375)await page.addInitScript(()=>{const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return type==="webgl2"?null:get.call(this,type,...args)}});
+await page.goto("http://127.0.0.1:4173/");
+await page.click("#btnSafetyAck");
+await page.waitForSelector("#safetyGate",{state:"hidden"});
+await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+await ctx.setOffline(true);
+await page.reload();
+await page.waitForSelector("#demoGrid button",{state:"attached"});
+if(await page.isVisible("#btnSafetyAck")) await page.click("#btnSafetyAck");
+assert.equal(await page.locator("#demoGrid button").count(),4);
+assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+const result=await page.evaluate(async()=>{
+  const c=document.createElement("canvas"); c.width=320;c.height=180;
+  const g=c.getContext("2d");
+  for(let i=0;i<4;i++){
+    const v=i%2?198:180;
+    g.fillStyle="rgb("+v+","+v+","+v+")";
+    g.fillRect(i*80,0,80,180);
+  }
+  const blob=await new Promise(r=>c.toBlob(r));
+  const dt=new DataTransfer();dt.items.add(new File([blob],"bands.png",{type:"image/png"}));
+  const input=document.querySelector("#file");input.files=dt.files;input.dispatchEvent(new Event("change"));
+  const frame=()=>new Promise(r=>requestAnimationFrame(r));
+  for(let i=0;i<60&&window.__clearlane.getState().source!=="image";i++)await frame();
+  const api=window.__clearlane;
+  api.setPreset("dense");api.setCompare(true);api.setSplit(0.5);
+  for(let i=0;i<6;i++)await frame();
+  const canvas=document.querySelector("#gl");
+  function read(){g.drawImage(canvas,0,0,320,180);return [40,120,200,280].map(x=>g.getImageData(x,90,1,1).data[1])}
+  const samples=read();api.setPreset("off");api.setCompare(false);
+  await frame();await frame();
+  const raw=read();api.setPreset("auto");
+  for(let i=0;i<30;i++)await frame();
+  const auto=read();
+  return {samples,raw,auto,version:api.getState().gl.version};
+});
+console.log("SYNTHETIC",width,JSON.stringify(result));
+if(width===844)assert.equal(result.version,0);
+assert.deepEqual(result.raw,[180,198,180,198]);
+assert.deepEqual(result.samples.slice(0,2),[180,198]);
+assert.ok(result.samples[3]-result.samples[2]>18);
+assert.ok(result.auto[3]-result.auto[2]>18);
+await page.evaluate(()=>document.querySelector("#btnHome").click());
+await page.locator("#demoGrid button").first().click();
+await page.waitForFunction(()=>document.querySelector("#cockpitFog").textContent.includes("Demo"));
+await page.evaluate(()=>document.querySelector('button[data-view="planner"]').click());
+await page.waitForFunction(()=>document.querySelector("#plannerCards").textContent.includes("No recommendation"));
+assert.equal(await page.locator(".plan-card.best").count(),0);
+assert.deepEqual(errors,[]);
+console.log("PASS offline shell, gate, demo, unavailable planner",width,height);
+await ctx.close();
+}
+}finally{await browser.close();server.httpServer.close();process.exitCode=process.exitCode||0}

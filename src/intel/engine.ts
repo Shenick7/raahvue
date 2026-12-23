@@ -39,7 +39,7 @@ export class CopilotEngine {
     const visibility = readVisibility(stats, wetHint);
     if (!this.hazardsOn) return { tracks: [], visibility };
     const img = this.sampler.sample(source);
-    const cv = img ? detectHazardsCv(img) : [];
+    const cv = img ? detectHazardsCv(img).filter(d => d.kind === "taillight" || d.kind === "headlight") : [];
     if (this.ml.status === "ml" && !this.mlBusy && now - this.lastMl > 480) {
       const generation = this.generation;
       this.mlBusy = true;

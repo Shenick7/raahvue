@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "test": "node scripts/check.mjs",
-    "build": "tsc --noEmit && vite build && node scripts/offline.mjs",
+    "build": "tsc --noEmit && node scripts/check.mjs && vite build && node scripts/offline.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4173",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"

@@ -3,10 +3,10 @@ import type { PresetId, TuneParams } from "./types";
 export const PRESET_META: { id: Exclude<PresetId, "custom">; label: string; hint: string }[] = [
   { id: "auto", label: "Smart Auto", hint: "Adapts to haze and light" },
   { id: "light", label: "Light Fog", hint: "Natural color-preserving dehaze" },
-  { id: "dense", label: "Dense Fog", hint: "Deep transmission recovery" },
+  { id: "dense", label: "Dense Fog", hint: "Strong contrast stretch" },
   { id: "night", label: "Night Boost", hint: "Shadow lift and glare control" },
   { id: "rain", label: "Rain & Glare", hint: "Wet-road specular taming" },
-  { id: "lane", label: "Lane Assist", hint: "Edge accent for lanes and curbs" },
+  { id: "lane", label: "Edge highlight", hint: "Edge accent for lanes and curbs" },
   { id: "amber", label: "Amber Night", hint: "Cockpit monochrome vision" },
   { id: "off", label: "Off", hint: "Raw camera passthrough" },
 ];
@@ -181,8 +181,8 @@ export function autoTarget(haze: number, luma: number, highlight: number, scale:
       glare: clamp(mix(0.16, 0.88, glareAmt), 0, 1),
       shadow: clamp(mix(0.1, 0.8, night), 0, 1),
       sharp: mix(0.18, 0.42, fog),
-      edge: fog > 0.55 ? 0.22 : 0.06,
-      warmth: mix(0.04, 0.2, fog) + night * 0.08,
+      edge: 0,
+      warmth: 0,
       scale,
       expo: mix(1.08, 1.24, fog) + night * 0.22,
       gam: mix(0.96, 0.84, fog) - night * 0.06,
@@ -214,4 +214,4 @@ export function smoothstep(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export const STORE_KEY = "clearlane.v2";
+export const STORE_KEY = "raahvue.filters.v3";

@@ -1,7 +1,7 @@
 {
   "name": "RaahVue — A Shenick Product",
   "short_name": "RaahVue",
-  "description": "RaahVue — A Shenick Product. Phone-first on-device fog and night co-pilot.",
+  "description": "RaahVue — A Shenick Product. On-device camera filters and route weather.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

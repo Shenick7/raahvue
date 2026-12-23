@@ -266,18 +266,19 @@ export class SuiteController {
         .join("");
     }
     const cockpitNext = document.getElementById("cockpitNextClear");
-    if (cockpitNext) cockpitNext.textContent = this.hooks.isDemo() ? "" : intel.origin.label + " → " + intel.destination.label + " · " + intel.nextClearLabel;
+    if (cockpitNext) cockpitNext.textContent = "";
   }
 
   private paintFogCard(): void {
     const demo = this.view === "cockpit" && this.hooks.isDemo();
     const pred = predictFog(this.intel, demo);
     document.querySelectorAll("[data-fog-card]").forEach((el) => {
-      el.textContent = pred.label;
+      const cockpit = el.closest("#app") != null;
+      el.textContent = cockpit && !demo ? "" : pred.label;
     });
     if (pred.label !== this.lastFogLabel) {
       this.lastFogLabel = pred.label;
-      if (!demo && pred.kind === "deteriorate" && this.hooks.voice.enabled) this.hooks.voice.speak(fogSoonPhrase());
+      if (this.view === "route" && !demo && pred.kind === "deteriorate" && this.hooks.voice.enabled) this.hooks.voice.speak(fogSoonPhrase());
     }
   }
 
@@ -290,7 +291,7 @@ export class SuiteController {
     }
     const plans = compareDepartures(this.intel, this.departures);
     if (this.intel.weatherOffline || this.intel.fallback || plans.some(p => p.worstVisM == null)) {
-      host.textContent = "No recommendation. Refresh Route for road directions and complete hourly weather.";
+      host.textContent = t("plannerNoData");
       return;
     }
     host.innerHTML = plans
@@ -321,7 +322,7 @@ export class SuiteController {
     }
     reports.forEach((r) => {
       const line = host.querySelector(`[data-testid="report-${CSS.escape(r.id)}"] [data-expiry]`);
-      if (line) line.textContent = `${t("expiresIn")} ${expiryClock(r)} · ${r.confirms}`;
+      if (line) line.textContent = `${t("expiresIn")} ${expiryClock(r)} · ${t("confirmedBy", { n: r.confirms })}`;
     });
   }
 
@@ -459,7 +460,7 @@ function reportCard(r: FogReport): string {
   return `<article class="report-card" data-testid="report-${r.id}">
     <header><b>${escapeHtml(r.place)}</b>${r.sample ? `<span class="sample">${t("sample")}</span>` : ""}</header>
     <p>${escapeHtml(sev)}${note ? " · " + escapeHtml(note) : ""}</p>
-    <p class="fine" data-expiry="${r.expiresAt}">${t("expiresIn")} ${expiryClock(r)} · ${r.confirms}</p>
+    <p class="fine" data-expiry="${r.expiresAt}">${t("expiresIn")} ${expiryClock(r)} · ${t("confirmedBy", { n: r.confirms })}</p>
     <button type="button" class="chip" data-confirm="${r.id}" data-testid="confirm-${r.id}">${t("stillFoggy")}</button>
   </article>`;
 }

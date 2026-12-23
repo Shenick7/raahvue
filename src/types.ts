@@ -40,7 +40,6 @@ export interface SceneStats {
   haze: number;
   luma: number;
   highlight: number;
-  visibilityM: number;
   hist: Uint32Array;
 }
 

@@ -10,9 +10,10 @@ export interface FogPrediction {
 export function predictFog(intel: RouteIntel | null, demo: boolean, now = Date.now()): FogPrediction {
   if (demo) {
     const sample = demoPrediction(now);
-    return { ...sample, label: "Demo · " + sample.label };
+    return { ...sample, label: t("demoTag") + " · " + sample.label };
   }
-  if (!intel || intel.weatherOffline) return unavailable();
+  if (!intel) return { ...unavailable(), label: t("noForecast") };
+  if (intel.weatherOffline) return unavailable();
   const hours = intel.segments[0]?.hours ?? [];
   return predictFromHours(hours, now, intel.utcOffsetSeconds);
 }
@@ -48,7 +49,7 @@ export function demoPrediction(now = Date.now()): FogPrediction {
 }
 
 function unavailable(): FogPrediction {
-  return { label: "Forecast unavailable · check Route", kind: "unknown", minutes: null };
+  return { label: t("forecastUnavailable"), kind: "unknown", minutes: null };
 }
 
 function isFoggy(h: HourSample): boolean {

@@ -11,20 +11,15 @@ export function readVisibility(stats: SceneStats, wetHint = false): VisibilityRe
   else if (haze >= 0.4) condition = "LIGHT FOG";
   else if (wetHint || (highlight > 0.1 && luma < 0.48 && haze < 0.4)) condition = "WET ROAD";
 
-  const vis = visibilityMeters(haze, luma, condition);
+  const hist = stats.hist;
+  const total = hist.reduce((sum, value) => sum + value, 0);
+  const deviation = hist.reduce((sum, value, i) =>
+    sum + value * Math.abs((i + 0.5) / hist.length - luma), 0) / Math.max(1, total);
   return {
     condition,
-    visibilityM: vis,
-    visibilityLabel: vis >= 200 ? "200m+" : `~${vis}m`,
+    visibilityLabel: !total ? "Waiting" : luma < 0.15 ? "Low light" : deviation < 0.07 ? "Low contrast" : "Camera",
     haze,
     luma,
   };
-}
-
-function visibilityMeters(haze: number, luma: number, condition: ConditionId): number {
-  let v = 28 + (1 - haze) * (1 - haze) * 420;
-  if (condition === "NIGHT GLARE") v *= 0.72;
-  if (luma < 0.18) v *= 0.8;
-  return Math.max(18, Math.round(v));
 }
 
