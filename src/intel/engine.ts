@@ -31,21 +31,22 @@ export class CopilotEngine {
   }
 
   analyze(
-    source: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
+    dehazed: HTMLCanvasElement,
     stats: SceneStats,
     wetHint: boolean,
     now: number,
+    meteoVisibilityM: number | null = null,
   ): { tracks: Track[]; visibility: ReturnType<typeof readVisibility> } {
-    const visibility = readVisibility(stats, wetHint);
+    const visibility = readVisibility(stats, wetHint, meteoVisibilityM);
     if (!this.hazardsOn) return { tracks: [], visibility };
-    const img = this.sampler.sample(source);
+    const img = this.sampler.sample(dehazed);
     const cv = img ? detectHazardsCv(img).filter(d => d.kind === "taillight" || d.kind === "headlight") : [];
     if (this.ml.status === "ml" && !this.mlBusy && now - this.lastMl > 480) {
       const generation = this.generation;
       this.mlBusy = true;
       this.lastMl = now;
       void this.ml
-        .detect(source)
+        .detect(dehazed)
         .then((dets) => {
           if (generation === this.generation) this.mlDets = dets;
         })

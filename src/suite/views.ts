@@ -132,6 +132,11 @@ export class SuiteController {
     return this.intel.nextClearLabel;
   }
 
+  currentVisibilityM(): number | null {
+    const vis = this.intel?.segments[0]?.visibilityM;
+    return vis != null && Number.isFinite(vis) ? vis : null;
+  }
+
   /**
    * Empty state, no forecast. At boot the inputs are blanked (overriding any
    * HTML defaults); on later visits anything the user typed is kept.

@@ -8,9 +8,9 @@ export interface FogPrediction {
 }
 
 export function predictFog(intel: RouteIntel | null, demo: boolean, now = Date.now()): FogPrediction {
-  if (demo) return demoPrediction(now); // already SIMULATED-labelled
-  if (!intel) return { ...unavailable(), label: t("noForecast") };
+  if (!intel) return { ...unavailable(), label: t("needRouteOrGps") };
   if (intel.weatherOffline) return unavailable();
+  if (demo) return predictFromHours(intel.segments[0]?.hours ?? [], now, intel.utcOffsetSeconds);
   const hours = intel.segments[0]?.hours ?? [];
   return predictFromHours(hours, now, intel.utcOffsetSeconds);
 }

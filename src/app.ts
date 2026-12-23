@@ -13,6 +13,7 @@ import { RouteForecast } from "./intel/route";
 import type { Track, VisibilityReading } from "./intel/types";
 import { phraseFor, VoiceCopilot, voiceOnPhrase } from "./intel/voice";
 import {
+  DEFAULT_STRENGTH,
   PRESETS,
   PRESET_META,
   STORE_KEY,
@@ -21,10 +22,12 @@ import {
   clamp,
   cloneParams,
   lerpParams,
+  syncSliderTune,
 } from "./presets";
 import { CameraSession } from "./sources/camera";
 import { DEMO_SCENES, DemoRenderer } from "./sources/demo";
 import { loadMediaFile } from "./sources/media";
+import { FOG_PHOTO_URL, loadFoggyRoadPhoto } from "./sources/photo";
 import type { DemoId, FrameSource, PresetId, TuneKey, TuneParams } from "./types";
 import { TUNE_KEYS } from "./types";
 import { DashcamRecorder } from "./suite/dashcam";
@@ -50,8 +53,8 @@ interface Saved {
   split?: number;
   compare?: boolean;
   hazards?: boolean;
-  lanes?: boolean;
   hud?: boolean;
+  strength?: number;
 }
 
 const SHEETS = ["modeSheet", "moreSheet", "sceneSheet", "tune", "about"] as const;
@@ -120,13 +123,14 @@ export async function boot(): Promise<void> {
   });
 
   let source: FrameSource | null = null;
-  let preset: PresetId = "auto";
-  let params: TuneParams = autoTarget(0.4, 0.4, 0.1, 1);
-  let compare = false;
+  let preset: PresetId = "dense";
+  let params: TuneParams = cloneParams(PRESETS.dense);
+  let compare = true;
   let split = 0.5;
   let hazards = false;
-  let lanes = false;
   let hud = false;
+  let strength = DEFAULT_STRENGTH;
+  let holdOriginal = false;
   let session = 0;
   let gpsRequested = false;
   let routeOn = false;
@@ -143,10 +147,12 @@ export async function boot(): Promise<void> {
   let draggingWipe = false;
   let tracks: Track[] = [];
   let visibility: VisibilityReading = {
-    condition: "LIGHT FOG",
-    visibilityLabel: "Waiting",
-    haze: 0.4,
+    condition: "DENSE FOG",
+    visibilityLabel: "Haze: Heavy · est. from camera contrast",
+    haze: 0.7,
     luma: 0.4,
+    hazeClass: "Heavy",
+    meteoVisibilityM: null,
   };
   let prevCondition = visibility.condition;
   let lastIntel = 0;
@@ -157,8 +163,12 @@ export async function boot(): Promise<void> {
   restore();
   buildPresets();
   buildSliders();
-  buildDemoCards($("demoGrid"), "");
-  buildDemoCards($("demoGridApp"), "app-");
+  const demoGrid = document.getElementById("demoGrid");
+  const demoGridApp = document.getElementById("demoGridApp");
+  if (demoGrid) buildDemoCards(demoGrid, "");
+  if (demoGridApp) buildDemoCards(demoGridApp, "app-");
+  const preview = document.getElementById("fogPhotoPreview") as HTMLImageElement | null;
+  if (preview) preview.src = FOG_PHOTO_URL;
   mountEyesGuides();
   applyI18n();
   mountSafetyGate();
@@ -170,6 +180,9 @@ export async function boot(): Promise<void> {
   $("btnCamera").addEventListener("click", () => void startCamera());
   $("btnFile").addEventListener("click", () => fileIn.click());
   $("btnFileApp").addEventListener("click", () => fileIn.click());
+  $("btnFogPhoto").addEventListener("click", () => void startFogPhoto());
+  $("fogPhotoCard").addEventListener("click", () => void startFogPhoto());
+  $("btnFogPhotoApp").addEventListener("click", () => void startFogPhoto());
   $("btnAboutLand").addEventListener("click", () => openAbout(true));
   fileIn.addEventListener("change", () => void onFile());
   $("btnHome").addEventListener("click", goHome);
@@ -224,18 +237,40 @@ export async function boot(): Promise<void> {
   };
   $("btnCompare").addEventListener("click", toggleCompare);
   $("btnCompareDesk").addEventListener("click", toggleCompare);
+  const bindHold = (btn: HTMLElement) => {
+    const start = (e: Event) => {
+      e.preventDefault();
+      holdOriginal = true;
+      syncUi();
+      bumpIdle();
+    };
+    const end = () => {
+      holdOriginal = false;
+      syncUi();
+    };
+    btn.addEventListener("pointerdown", start);
+    btn.addEventListener("pointerup", end);
+    btn.addEventListener("pointerleave", end);
+    btn.addEventListener("pointercancel", end);
+  };
+  bindHold($("btnHold"));
+  bindHold($("btnHoldDesk"));
+  const bindStrength = (inp: HTMLInputElement) => {
+    inp.addEventListener("input", () => {
+      strength = clamp(parseFloat(inp.value) / 100, 0, 1);
+      persist();
+      syncUi();
+      bumpIdle();
+    });
+  };
+  bindStrength($<HTMLInputElement>("strength"));
+  bindStrength($<HTMLInputElement>("strengthDesk"));
   $("btnHazard").addEventListener("click", toggleHazards);
   $("btnHazardDesk").addEventListener("click", toggleHazards);
   $("btnVoice").addEventListener("click", toggleVoice);
   $("btnVoiceDesk").addEventListener("click", toggleVoice);
   $("btnHud").addEventListener("click", toggleHud);
   $("btnHudDesk").addEventListener("click", toggleHud);
-  $("btnLanes").addEventListener("click", () => {
-    lanes = !lanes;
-    persist();
-    syncUi();
-    bumpIdle();
-  });
   $("btnRoute").addEventListener("click", () => toggleRoute());
   $("btnRouteDesk").addEventListener("click", () => toggleRoute());
   $("routePill").addEventListener("click", () => {
@@ -346,7 +381,7 @@ export async function boot(): Promise<void> {
     }
     let ok = false;
     try {
-      ok = pipeline.render(source.element, params, compare, imageSplit(), preset === "off");
+      ok = pipeline.render(source.element, params, compare && !holdOriginal, imageSplit(), preset === "off" || holdOriginal, strength);
     } catch (err) {
       console.error(err);
     }
@@ -355,7 +390,7 @@ export async function boot(): Promise<void> {
       $("alertBanner").classList.add("hidden");
       $("condLabel").textContent = "Waiting for video";
       $("visLabel").textContent = "";
-      drawOverlay(ar, canvas, [], { hazards: false, lanes: false, hud, demo: source.kind === "demo" });
+      drawOverlay(ar, canvas, [], { hazards: false, hud, demo: source.kind === "demo" });
       return;
     }
     fpsCount++;
@@ -372,13 +407,13 @@ export async function boot(): Promise<void> {
     if (now - lastIntel > 90) {
       lastIntel = now;
       const wet = source.kind === "demo" ? demo.wetHint() : false;
-      const reading = copilot.analyze(source.element, pipeline.getStats(), wet, now);
+      const reading = copilot.analyze(canvas, pipeline.getStats(), wet, now, suite.currentVisibilityM?.() ?? null);
       tracks = reading.tracks;
       visibility = reading.visibility;
       updateTelemetry();
       maybeSpeak();
     }
-    drawOverlay(ar, canvas, tracks, { hazards, lanes, hud, demo: source.kind === "demo" });
+    drawOverlay(ar, canvas, tracks, { hazards, hud, demo: source.kind === "demo" });
 
     if (now - fpsT >= 500) {
       lastFps = Math.round((fpsCount * 1000) / (now - fpsT));
@@ -423,6 +458,23 @@ export async function boot(): Promise<void> {
     enterApp();
   }
 
+  async function startFogPhoto(): Promise<void> {
+    landErr.textContent = "";
+    stopSource();
+    const id = session;
+    try {
+      const media = await loadFoggyRoadPhoto();
+      if (id !== session) return media.stop();
+      source = media;
+      pipeline.resetTemporal();
+      enterApp();
+    } catch (e) {
+      if (session !== id) return;
+      goHome();
+      landErr.textContent = e instanceof Error ? e.message : String(e);
+    }
+  }
+
   async function onFile(): Promise<void> {
     const f = fileIn.files?.[0];
     fileIn.value = "";
@@ -450,6 +502,7 @@ export async function boot(): Promise<void> {
     copilot.hazardsOn = hazards;
     updateCamTools();
     closeSheets();
+    compare = true;
     suite.onCockpitEnter();
     syncSimBanner();
     syncUi();
@@ -585,7 +638,7 @@ export async function boot(): Promise<void> {
         inp.dataset.tune = d.k;
         inp.addEventListener("input", () => {
           params[d.k] = parseFloat(inp.value);
-          params = applyTune(params);
+          params = syncSliderTune(params, d.k);
           preset = "custom";
           persist();
           syncUi();
@@ -645,7 +698,8 @@ export async function boot(): Promise<void> {
     $("btnHud").textContent = t("hud");
     $("btnHudDesk").textContent = t("hud");
     $("btnCompare").textContent = t("compare");
-    $("compareUi").querySelector<HTMLElement>(".enh")!.textContent = preset === "off" ? "RAW" : preset === "focus" ? "FOCUS" : "FILTER";
+    $("compareUi").querySelector<HTMLElement>(".enh")!.textContent = preset === "off" || holdOriginal ? "ORIGINAL" : "DEHAZED";
+    $("compareUi").querySelector<HTMLElement>(".raw")!.textContent = "ORIGINAL";
     $("btnCompareDesk").textContent = t("compare");
     $("btnMore").textContent = t("more");
     $("btnDash").textContent = dashcam.active ? t("stopDashcam") : t("dashcam");
@@ -653,10 +707,20 @@ export async function boot(): Promise<void> {
     $("btnRec").textContent = recorder.active ? t("stop") : t("record");
     $("btnHud").classList.toggle("on", hud);
     $("btnHudDesk").classList.toggle("on", hud);
-    $("btnLanes").classList.toggle("on", lanes);
     $("btnRoute").classList.toggle("on", routeOn || source?.kind === "demo");
     $("btnRouteDesk").classList.toggle("on", routeOn || source?.kind === "demo");
-    $("compareUi").classList.toggle("hidden", !compare);
+    $("compareUi").classList.toggle("hidden", !compare || holdOriginal);
+    const pct = Math.round(strength * 100);
+    const strengthInp = document.getElementById("strength") as HTMLInputElement | null;
+    const strengthDesk = document.getElementById("strengthDesk") as HTMLInputElement | null;
+    if (strengthInp) strengthInp.value = String(pct);
+    if (strengthDesk) strengthDesk.value = String(pct);
+    const strengthVal = document.getElementById("strengthVal");
+    const strengthDeskVal = document.getElementById("strengthDeskVal");
+    if (strengthVal) strengthVal.textContent = `${pct}%`;
+    if (strengthDeskVal) strengthDeskVal.textContent = `${pct}%`;
+    $("btnHold")?.classList.toggle("on", holdOriginal);
+    $("btnHoldDesk")?.classList.toggle("on", holdOriginal);
     app.classList.toggle("hud", hud);
     app.classList.toggle("route-on", source?.kind === "demo" || routeOn);
     syncSimBanner();
@@ -853,10 +917,7 @@ export async function boot(): Promise<void> {
     if (pointers.size < 2) pinch0 = 0;
     if (start && pointers.size === 0) {
       const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-      if (moved < 10 && !draggingWipe) {
-        app.classList.toggle("idle");
-        if (!app.classList.contains("idle")) bumpIdle();
-      }
+      if (moved < 10 && !draggingWipe) bumpIdle();
     }
   }
 
@@ -1073,7 +1134,7 @@ export async function boot(): Promise<void> {
     try {
       localStorage.setItem(
         STORE_KEY,
-        JSON.stringify({ preset, p: params, split, compare, hazards, lanes, hud }),
+        JSON.stringify({ preset, p: params, split, compare, hazards, hud, strength }),
       );
     } catch {
       /* ignore */
@@ -1090,8 +1151,8 @@ export async function boot(): Promise<void> {
       if (typeof saved.split === "number") split = clamp(saved.split, 0.04, 0.96);
       if (typeof saved.compare === "boolean") compare = saved.compare;
       if (typeof saved.hazards === "boolean") hazards = saved.hazards;
-      if (typeof saved.lanes === "boolean") lanes = saved.lanes;
       if (typeof saved.hud === "boolean") hud = saved.hud;
+      if (typeof saved.strength === "number") strength = clamp(saved.strength, 0, 1);
       if (preset !== "auto" && preset !== "custom") {
         params = applyTune({ ...cloneParams(PRESETS[preset]), scale: params.scale });
       }
@@ -1150,15 +1211,20 @@ export async function boot(): Promise<void> {
         hud = on;
         syncUi();
       },
-      setLanes: (on: boolean) => {
-        lanes = on;
+      setStrength: (v: number) => {
+        strength = clamp(v, 0, 1);
         syncUi();
       },
+      setHoldOriginal: (on: boolean) => {
+        holdOriginal = on;
+        syncUi();
+      },
+      startFogPhoto,
       setRoute: (on: boolean) => {
         if (source?.kind === "demo") return;
         if (routeOn !== on) toggleRoute();
       },
-      setView: (view: "cockpit" | "route" | "planner" | "reports") => suite.setView(view),
+      setView: (view: "cockpit" | "route" | "planner") => suite.setView(view),
       forecastRoute: () => suite.setView("route"),
       toggleDashcam: () => toggleDashcam(),
       openTune: () => openSheet("tune"),
@@ -1168,8 +1234,9 @@ export async function boot(): Promise<void> {
         compare,
         split,
         hazards,
-        lanes,
         hud,
+        strength,
+        holdOriginal,
         voice: voice.enabled,
         params: { ...params },
         source: source?.kind ?? null,

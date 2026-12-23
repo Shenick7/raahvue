@@ -47,7 +47,6 @@
         <button type="button" data-view="cockpit" data-testid="nav-cockpit" data-i18n="cockpit">Cockpit</button>
         <button type="button" data-view="route" data-testid="nav-route" data-i18n="route">Route &amp; Map</button>
         <button type="button" data-view="planner" data-testid="nav-planner" data-i18n="planner">Planner</button>
-        <button type="button" data-view="reports" data-testid="nav-reports" data-i18n="reports">My road notes</button>
       </nav>
       <div class="chrome-tools">
         <span class="net" id="netStatus" data-testid="net-status">Online</span>
@@ -72,22 +71,30 @@
       <aside class="safety" data-testid="safety">
         <strong data-i18n="safetyTitle">Safety</strong>
         <p data-i18n="safety">For passengers or dashboard-mounted phones only. Enhances visible light only — does not replace fog lights, low speed, or safe following distance.</p>
+        <p data-i18n="safetyEnhance">Enhances faint contrast already in your camera image — cannot see through solid opaque fog.</p>
       </aside>
 
       <div class="cta-row">
         <button class="btn primary" id="btnCamera" data-testid="start-camera" data-i18n="startCamera">Start rear camera</button>
+        <button class="btn primary" id="btnFogPhoto" data-testid="fog-photo" data-i18n="testFogPhoto">Test on foggy road photo</button>
         <button class="btn ghost route-cta" type="button" id="btnRouteWeatherLand" data-testid="route-weather-land" data-view="route" data-i18n="routeWeatherCta">Check route weather</button>
         <button class="btn ghost" id="btnFile" data-testid="load-file" data-i18n="loadFile">Load photo or video</button>
       </div>
       <p id="landErr" class="err" role="alert"></p>
 
-      <details class="demo-block" data-testid="demo-details">
-        <summary class="demo-summary">
-          <span class="demo-summary-title" data-i18n="demosTitle">Simulated demos — not real</span>
-          <span class="demo-summary-hint" data-i18n="demosHint">SIMULATED ONLY — synthetic scenes with simulated speed and weather. Not your camera, not real road conditions, and not a forecast. No camera access.</span>
-        </summary>
-        <div class="demo-grid" id="demoGrid"></div>
-      </details>
+      <div class="demo-block" data-testid="demo-details">
+        <div class="demo-head">
+          <h2 data-i18n="demosTitle">Foggy road photo test</h2>
+          <p data-i18n="demosHint">No camera permission. Same dehaze pipeline as live video.</p>
+        </div>
+        <button class="photo-card" id="fogPhotoCard" data-testid="fog-photo-card" type="button">
+          <img id="fogPhotoPreview" src="/foggy-highway.jpg" alt="Foggy highway with distant vehicles and lane markings" />
+          <div class="meta">
+            <b data-i18n="testFogPhoto">Test on foggy road photo</b>
+            <span data-i18n="fogPhotoBlurb">Realistic highway fog with low-contrast vehicles and lane markings.</span>
+          </div>
+        </button>
+      </div>
 
       <div id="eyesLand" data-testid="eyes-land"></div>
 
@@ -110,9 +117,9 @@
 
       <div class="compare-ui hidden" id="compareUi" data-testid="compare-ui">
         <div class="wipe" id="wipe" data-testid="compare-handle">
-          <span class="pill raw" data-i18n="raw">RAW</span>
+          <span class="pill raw" data-i18n="raw">ORIGINAL</span>
           <span class="knob"></span>
-          <span class="pill enh" data-i18n="enhanced">FILTER</span>
+          <span class="pill enh" data-i18n="enhanced">DEHAZED</span>
         </div>
       </div>
 
@@ -146,12 +153,21 @@
         </label>
       </div>
 
+      <div class="strength-bar" id="strengthBar" data-testid="strength-bar">
+        <label>
+          <span data-i18n="strength">Strength</span>
+          <input id="strength" data-testid="strength" type="range" min="0" max="100" step="1" value="90" />
+          <span class="v" id="strengthVal">90%</span>
+        </label>
+      </div>
+
       <nav class="dock" id="dock" data-testid="dock">
-        <button class="dock-btn mode" id="btnMode" data-testid="mode">Smart Auto</button>
+        <button class="dock-btn mode" id="btnMode" data-testid="mode">Dense Fog</button>
         <button class="dock-btn on" id="btnHazard" data-testid="hazard" data-i18n="hazard">Hazard</button>
         <button class="dock-btn" id="btnVoice" data-testid="voice" data-i18n="voice">Voice</button>
         <button class="dock-btn" id="btnHud" data-testid="hud-mirror" data-i18n="hud">HUD</button>
-        <button class="dock-btn" id="btnCompare" data-testid="compare" data-i18n="compare">Compare</button>
+        <button class="dock-btn on" id="btnCompare" data-testid="compare" data-i18n="compare">Compare</button>
+        <button class="dock-btn" id="btnHold" data-testid="hold-original" data-i18n="holdOriginal">Hold for Original</button>
         <button class="dock-btn accent" id="btnDash" data-testid="dashcam" data-i18n="dashcam">REC</button>
         <button class="dock-btn" id="btnMore" data-testid="more" data-i18n="more">More</button>
       </nav>
@@ -166,9 +182,8 @@
       <aside class="sheet" id="moreSheet" data-testid="more-sheet">
         <div class="sheet-head"><h2 data-i18n="cockpitTitle">Cockpit</h2><button class="linkish" data-close data-i18n="close">Close</button></div>
         <div class="more-grid">
-          <button class="sheet-btn" id="btnScenes" data-testid="scenes" data-i18n="scenes">Simulated demos</button>
+          <button class="sheet-btn" id="btnScenes" data-testid="scenes" data-i18n="scenes">Foggy road photo</button>
           <button class="sheet-btn" id="btnFileApp" data-testid="load-file-app" data-i18n="photoVideo">Photo or video</button>
-          <button class="sheet-btn on" id="btnLanes" data-testid="lanes" data-i18n="lanes">Fixed guide lines</button>
           <button class="sheet-btn" id="btnRoute" data-testid="route-toggle" data-i18n="routeAhead">Route ahead</button>
           <button class="sheet-btn" id="btnSnap" data-testid="snapshot" data-i18n="capture">Capture</button>
           <button class="sheet-btn" id="btnSide" data-testid="side-by-side" data-i18n="sideBySide">A/B export</button>
@@ -180,9 +195,12 @@
       </aside>
 
       <aside class="sheet" id="sceneSheet" data-testid="scene-sheet">
-        <div class="sheet-head"><h2 data-i18n="scenes">Simulated demos</h2><button class="linkish" data-close data-i18n="close">Close</button></div>
-        <p class="fine" data-i18n="demosHint">SIMULATED ONLY — synthetic scenes with simulated speed and weather. Not your camera, not real road conditions, and not a forecast. No camera access.</p>
-        <div class="demo-grid compact" id="demoGridApp"></div>
+        <div class="sheet-head"><h2 data-i18n="scenes">Foggy road photo</h2><button class="linkish" data-close data-i18n="close">Close</button></div>
+        <p class="fine" data-i18n="demosHint">No camera permission. Same dehaze pipeline as live video.</p>
+        <button class="photo-card" id="btnFogPhotoApp" data-testid="fog-photo-app" type="button">
+          <img src="/foggy-highway.jpg" alt="Foggy highway with distant vehicles and lane markings" />
+        </button>
+        <div class="demo-grid compact hidden" id="demoGridApp"></div>
       </aside>
 
       <aside class="sheet" id="tune" data-testid="tune-drawer">
@@ -227,14 +245,22 @@
             <button class="sheet-btn on" id="btnHazardDesk" data-testid="hazard-desk" data-i18n="hazard">Hazard</button>
             <button class="sheet-btn" id="btnVoiceDesk" data-testid="voice-desk" data-i18n="voice">Voice</button>
             <button class="sheet-btn" id="btnHudDesk" data-testid="hud-desk" data-i18n="hud">HUD</button>
-            <button class="sheet-btn" id="btnCompareDesk" data-testid="compare-desk" data-i18n="compare">Compare</button>
+            <button class="sheet-btn on" id="btnCompareDesk" data-testid="compare-desk" data-i18n="compare">Compare</button>
+            <button class="sheet-btn" id="btnHoldDesk" data-testid="hold-original-desk" data-i18n="holdOriginal">Hold for Original</button>
             <button class="sheet-btn accent" id="btnDashDesk" data-testid="dashcam-desk" data-i18n="dashcam">REC</button>
             <button class="sheet-btn" id="btnSnapDesk" data-testid="snapshot-desk" data-i18n="capture">Capture</button>
-            <button class="sheet-btn" id="btnScenesDesk" data-testid="scenes-desk" data-i18n="scenes">Simulated demos</button>
+            <button class="sheet-btn" id="btnScenesDesk" data-testid="scenes-desk" data-i18n="scenes">Foggy road photo</button>
             <button class="sheet-btn" id="btnAboutDesk" data-testid="about-desk" data-i18n="info">Info</button>
             <button class="sheet-btn" id="btnHomeDesk" data-testid="home-desk" data-i18n="home">Home</button>
           </div>
           <p class="fine" data-i18n="shortcuts">Space compare · M voice · H HUD mirror</p>
+        </section>
+        <section class="rail-card">
+          <h2 data-i18n="strength">Strength</h2>
+          <label class="strength-desk">
+            <input id="strengthDesk" data-testid="strength-desk" type="range" min="0" max="100" step="1" value="90" />
+            <span class="v" id="strengthDeskVal">90%</span>
+          </label>
         </section>
         <section class="rail-card">
           <div class="sheet-head">
@@ -254,6 +280,7 @@
         <p class="brand-line" data-testid="about-brand">RaahVue — A Shenick Jain Product</p>
         <p data-i18n="aboutBody">Compare the original camera image with an adjustable contrast filter. Fixed guide lines do not track lanes. Object labels are experimental and may miss or misidentify objects.</p>
         <p data-i18n="aboutSafety">Use it as a passenger or on a dashboard mount. It enhances visible light only and does not replace fog lights, low speed, or a safe following distance.</p>
+        <p data-i18n="safetyEnhance">Enhances faint contrast already in your camera image — cannot see through solid opaque fog.</p>
         <p class="fine" data-i18n="aboutModel">Turn on Hazard to load the object model. Without it, only light patterns are marked.</p>
         <p class="fine" id="routeDisclaimer" data-testid="route-disclaimer" data-i18n="routeDisclaimer">Camera video stays on this device. Route searches send place names and route points to Open-Meteo and endpoints to OSRM, including GPS coordinates if selected. Map providers receive tile requests. The last forecast is stored locally. Route ahead uses rounded GPS coordinates.</p>
         <p class="fine" data-i18n="weatherCredit">Weather data by Open-Meteo.com · Radar by RainViewer · Routing by OSRM · Map © OpenStreetMap</p>
@@ -283,7 +310,6 @@
       <div class="map-tools">
         <button type="button" class="chip on" id="togRain" data-testid="tog-rain" data-i18n="mapRain">Rain radar</button>
         <button type="button" class="chip on" id="togFog" data-testid="tog-fog" data-i18n="mapFog">Forecast samples</button>
-        <button type="button" class="chip on" id="togReports" data-testid="tog-reports" data-i18n="mapReports">My road notes</button>
       </div>
       <div class="map-wrap">
         <div id="weatherMap" data-testid="weather-map"></div>
@@ -306,7 +332,7 @@
       <div class="plan-grid" id="plannerCards" data-testid="planner-cards"></div>
     </section>
 
-    <section class="suite hidden" id="view-reports" data-testid="view-reports">
+    <section class="suite hidden" id="view-reports" data-testid="view-reports" hidden>
       <div class="suite-head">
         <h2 data-i18n="reports">My road notes</h2>
         <p class="fine" data-i18n="reportsLocal">My road notes stay only on this device. They are not shared, and other users cannot see them.</p>
@@ -337,7 +363,6 @@
       <button type="button" data-view="cockpit" data-testid="tab-cockpit" data-i18n="cockpit">Cockpit</button>
       <button type="button" data-view="route" data-testid="tab-route" data-i18n="routeTab">Route</button>
       <button type="button" data-view="planner" data-testid="tab-planner" data-i18n="planner">Planner</button>
-      <button type="button" data-view="reports" data-testid="tab-reports" data-i18n="reports">My road notes</button>
     </nav>
 
     <div id="toast" class="toast hidden" role="status"></div>

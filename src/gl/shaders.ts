@@ -144,7 +144,13 @@ uniform float uCompare;
 uniform float uSplit;
 uniform float uLineW;
 uniform float uOff;
+uniform float uStr;
 uniform vec2 uWindow;
+uniform vec3 uAir;
+uniform float uA;
+uniform float p_flat;
+uniform float p_expo;
+uniform float p_gam;
 
 float L(vec2 o){ return lum(texture2D(uAcc, v + o * uTs).rgb); }
 
@@ -166,43 +172,53 @@ void main(){
     return;
   }
   vec3 I = raw;
-  if (p_dn > 0.001) {
-    vec3 n =
-      texture2D(uAcc, v + vec2( 1.0, 0.0) * uTs).rgb +
-      texture2D(uAcc, v + vec2(-1.0, 0.0) * uTs).rgb +
-      texture2D(uAcc, v + vec2( 0.0, 1.0) * uTs).rgb +
-      texture2D(uAcc, v + vec2( 0.0,-1.0) * uTs).rgb +
-      texture2D(uAcc, v + vec2( 1.0, 1.0) * uTs).rgb +
-      texture2D(uAcc, v + vec2(-1.0, 1.0) * uTs).rgb +
-      texture2D(uAcc, v + vec2( 1.0,-1.0) * uTs).rgb +
-      texture2D(uAcc, v + vec2(-1.0,-1.0) * uTs).rgb;
-    vec3 neighbours = n / 8.0;
-    float isolated = 1.0 - smoothstep(0.014, 0.065, abs(lum(raw) - lum(neighbours)));
-    float weight = mix(p_dn * 0.46, 0.82 * isolated + 0.08, p_focus);
-    I = mix(raw, neighbours, clamp(weight, 0.0, 0.9));
-  }
+  vec3 n1 =
+    texture2D(uAcc, v + vec2( 1.0, 0.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2(-1.0, 0.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2( 0.0, 1.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2( 0.0,-1.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2( 1.0, 1.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2(-1.0, 1.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2( 1.0,-1.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2(-1.0,-1.0) * uTs).rgb;
+  vec3 n2 =
+    texture2D(uAcc, v + vec2( 2.0, 0.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2(-2.0, 0.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2( 0.0, 2.0) * uTs).rgb +
+    texture2D(uAcc, v + vec2( 0.0,-2.0) * uTs).rgb;
+  vec3 smoothI = (n1 + n2) / 12.0;
+  float edgeKeep = smoothstep(0.035, 0.12, abs(lum(raw) - lum(smoothI)));
+  float dnAmt = clamp(max(p_dn, 0.28) * (1.0 - edgeKeep * 0.72), 0.0, 0.62);
+  I = mix(raw, smoothI, dnAmt);
 
-  // Keep luminance ordered through headlight glare. A peak-dependent
-  // divisor used to invert bright lane paint and streetlamp cores.
   vec4 m = texture2D(uMean, v);
-  float Y = lum(I);
+  float dark = m.r;
   float mean = m.g;
   vec4 field = texture2D(uDev, v);
   float dev = field.r * 0.25;
-  float lit = smoothstep(0.025, 0.18, mean);
-  float g = 1.0 + (p_cgain - 1.0) * 0.34;
+  float A = max(uA, 0.12);
+  float t = clamp(1.0 - p_omega * dark / A, 0.12, 1.0);
+  vec3 J = clamp((I - uAir) / t + uAir, 0.0, 1.25);
+  float Y = lum(I);
+  float Jy = (Y - A) / t + A;
+  float mJ = (mean - A) / t + A;
+  float dJ = dev / t;
+  float lit = smoothstep(0.02, 0.12, mean);
+  float gInv = clamp(0.075 / (dJ + 0.004), 1.0, p_cgain);
+  float g = mix(1.0, gInv, lit);
+  float mOut = mix(mJ, 0.42, p_flat * lit);
+  float Yo = mOut + (Jy - mJ) * g;
   float detail = Y - mean;
-  float headroom = max(0.0, min(Y, 1.0 - Y));
-  float local = detail / (1.0 + 12.0 * abs(detail) + 5.0 * dev);
-  float amount = lit * (0.65 * p_omega + 0.82 * (g - 1.0));
-  float Yo = Y + clamp(local * amount, -0.50 * headroom, 0.50 * headroom);
-  // A bounded shadow lift leaves black pixels black.
+  float headroom = max(0.0, min(Yo, 1.0 - Yo));
   Yo += p_shadow * 0.52 * Yo * (1.0 - Yo) * (1.0 - Yo);
-  // Smooth shoulder, positive slope even at full glare reduction.
   Yo -= p_glare * 0.16 * Yo * Yo * Yo;
+  float yN = 0.25 * (L(vec2(1.0, 0.0)) + L(vec2(-1.0, 0.0)) + L(vec2(0.0, 1.0)) + L(vec2(0.0, -1.0)));
+  float grain = abs(Y - yN);
+  float sky = smoothstep(0.55, 0.82, mean) * (1.0 - smoothstep(0.02, 0.07, dJ));
+  Yo = mix(Yo, mOut, (1.0 - smoothstep(0.012, 0.045, grain)) * 0.45 * lit + sky * 0.28);
   if (p_sharp > 0.001) {
-    float hp = Y - 0.25 * (L(vec2(1.0, 0.0)) + L(vec2(-1.0, 0.0)) + L(vec2(0.0, 1.0)) + L(vec2(0.0, -1.0)));
-    Yo += p_sharp * clamp(hp, -0.035, 0.035) * lit;
+    float hp = Y - yN;
+    Yo += p_sharp * clamp(hp, -0.035, 0.035) * lit * smoothstep(0.02, 0.08, abs(hp));
   }
   // Boost existing mid-scale markings, softly limiting the gain near
   // lamp cores and very dark regions. No synthetic road geometry.
@@ -247,9 +263,11 @@ void main(){
   Yo = mix(Yo, stretch, strength * 0.84);
   // Add the same delta to all channels. Preserve signal colours and
   // prevent one channel clipping before the others.
-  float floorRGB = min(I.r, min(I.g, I.b));
-  float peakRGB = max(I.r, max(I.g, I.b));
-  vec3 K = I + vec3(clamp(Yo - Y, -floorRGB, 1.0 - peakRGB));
+  Yo = clamp(Yo, 0.0, 1.4);
+  float Yj = max(lum(J), 0.02);
+  vec3 chroma = clamp(J / Yj, 0.0, 2.2);
+  vec3 K = Yo * mix(vec3(1.0), chroma, 0.62 * (1.0 - p_mono));
+  K = pow(clamp(K * p_expo, 0.0, 1.0), vec3(p_gam));
   K = mix(K, vec3(lum(K)), p_mono);
   if (p_edge > 0.001) {
     float s = 1.5;
@@ -275,6 +293,7 @@ void main(){
     K = mix(K, amber, p_warm);
   }
 
+  K = mix(texture2D(uRaw, v).rgb, clamp(K, 0.0, 1.0), clamp(uStr, 0.0, 1.0));
   gl_FragColor = vec4(clamp(K, 0.0, 1.0), 1.0);
 }
 `;
