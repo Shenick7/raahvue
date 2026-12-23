@@ -42,6 +42,8 @@ npm run preview
 
 ## Attribution
 
-Inspired by Fog Vision by Narendra Sisodiya, MIT License.
-
 Weather forecasts and geocoding use the free Open-Meteo API with no key. Road geometry uses the public OSRM router, with a direct-corridor fallback. Rain radar uses the public RainViewer Weather Maps API. Map tiles come from OpenStreetMap.de, with OpenStreetMap.org and OpenStreetMap.fr as free fallbacks. Object detection loads the public TensorFlow.js COCO-SSD model and falls back to on-device CV if that download fails. None of these services require an API key or a paid plan. If a free endpoint is offline or rate-limited, RaahVue keeps the camera, hazards, and dashcam running and uses cached or listed route data.
+
+## Credits
+
+Inspired by [Fog Vision](https://github.com/nsisodiya/fog-vision) by Narendra Sisodiya.
