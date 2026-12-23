@@ -508,7 +508,7 @@ body.cockpit-live .views-chip { display: inline-flex; }
 .tele-main { display: flex; gap: 8px; align-items: baseline; }
 .cond { color: var(--amber); font-weight: 800; letter-spacing: 0.04em; font-size: 12px; white-space: nowrap; }
 .vis { color: var(--cyan); font-weight: 700; }
-.tele-speed { color: var(--txt); font-weight: 700; cursor: pointer; }
+.tele-speed { border: 0; padding: 4px; background: transparent; color: var(--txt); font-weight: 700; cursor: pointer; }
 .tele-speed .sep, .tele-speed .unit { color: var(--mut); font-weight: 600; }
 .tele-speed.over { color: var(--crimson); animation: pulse 1s ease-in-out infinite; }
 .tele-speed.warn { color: var(--amber); }

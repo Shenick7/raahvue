@@ -126,6 +126,8 @@ export async function boot(): Promise<void> {
   let hazards = true;
   let lanes = true;
   let hud = false;
+  let session = 0;
+  let gpsRequested = false;
   let routeOn = false;
   let lastRouteFetch = 0;
   let idleTimer = 0;
@@ -143,7 +145,6 @@ export async function boot(): Promise<void> {
     condition: "LIGHT FOG",
     visibilityM: 90,
     visibilityLabel: "~90m",
-    safeSpeedKmh: 40,
     haze: 0.4,
     luma: 0.4,
   };
@@ -194,6 +195,8 @@ export async function boot(): Promise<void> {
   };
   const toggleHazards = () => {
     hazards = !hazards;
+    copilot.reset();
+    tracks = [];
     copilot.hazardsOn = hazards;
     persist();
     syncUi();
@@ -238,8 +241,10 @@ export async function boot(): Promise<void> {
   });
   $("speedPill").addEventListener("click", () => {
     if (source?.kind === "demo") return;
-    speed.startGps();
-    toast(t("gpsOn"));
+    gpsRequested = !gpsRequested;
+    if (gpsRequested) speed.startGps();
+    else if (!routeOn) speed.clear();
+    toast(gpsRequested ? t("gpsOn") : routeOn ? "GPS still used for Route ahead" : "GPS off");
     bumpIdle();
   });
   const resetAuto = () => {
@@ -283,9 +288,9 @@ export async function boot(): Promise<void> {
   canvas.addEventListener("pointercancel", onPtrUp);
 
   window.addEventListener("keydown", (e) => {
-    if (!landing.classList.contains("hidden")) return;
+    if (!source || app.classList.contains("hidden")) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
     const map: Record<string, PresetId> = {
       "1": "auto",
       "2": "light",
@@ -314,12 +319,14 @@ export async function boot(): Promise<void> {
     }
   });
 
+  window.addEventListener("pagehide", goHome);
   requestAnimationFrame(loop);
   exposeTestApi();
 
   function loop(now: number): void {
     requestAnimationFrame(loop);
     if (!source) return;
+    speed.expire();
     source.tick?.(now);
     if (preset === "auto") {
       const st = pipeline.getStats();
@@ -332,7 +339,15 @@ export async function boot(): Promise<void> {
     } catch (err) {
       console.error(err);
     }
-    if (ok) fpsCount++;
+    if (!ok) {
+      tracks = [];
+      $("alertBanner").classList.add("hidden");
+      $("condLabel").textContent = "Waiting for video";
+      $("visLabel").textContent = "";
+      drawOverlay(ar, canvas, [], { hazards: false, lanes: false, hud });
+      return;
+    }
+    fpsCount++;
 
     if (source.kind === "demo") {
       speed.tickDemo((now - demoT0) / 1000);
@@ -369,13 +384,17 @@ export async function boot(): Promise<void> {
 
   async function startCamera(): Promise<void> {
     landErr.textContent = "";
+    stopSource();
+    const id = session;
     try {
-      stopSource();
       await camera.start({ facing: "environment" });
+      if (session !== id) return;
       source = camera.asSource();
       pipeline.resetTemporal();
       enterApp();
     } catch (e) {
+      if (session !== id) return;
+      goHome();
       landErr.textContent = t("cameraFail", { err: e instanceof Error ? e.message : String(e) });
     }
   }
@@ -397,13 +416,17 @@ export async function boot(): Promise<void> {
     fileIn.value = "";
     if (!f) return;
     landErr.textContent = "";
+    stopSource();
+    const id = session;
     try {
-      stopSource();
-      camera.stop();
-      source = await loadMediaFile(f, vid);
+      const media = await loadMediaFile(f, vid);
+      if (id !== session) return media.stop();
+      source = media;
       pipeline.resetTemporal();
       enterApp();
     } catch (e) {
+      if (session !== id) return;
+      goHome();
       landErr.textContent = e instanceof Error ? e.message : String(e);
     }
   }
@@ -432,6 +455,13 @@ export async function boot(): Promise<void> {
   }
 
   function stopSource(): void {
+    session++;
+    gpsRequested = false;
+    copilot.reset();
+    voice.cancel();
+    lastIntel = -Infinity;
+    prevVisibilityM = Infinity;
+    $("alertBanner").classList.add("hidden");
     if (recorder.active) void recorder.stop().catch(() => undefined);
     if (dashcam.active) void dashcam.stop().catch(() => undefined);
     source?.stop();
@@ -597,6 +627,7 @@ export async function boot(): Promise<void> {
       lastRouteFetch = 0;
       toast(t("routeOnToast"));
     } else {
+      if (!gpsRequested) speed.clear();
       toast(t("routeOffToast"));
     }
     syncUi();
@@ -607,7 +638,10 @@ export async function boot(): Promise<void> {
     const pill = $("routePill");
     const show = !!source && (source.kind === "demo" || routeOn);
     pill.classList.toggle("hidden", !show);
-    if (!show) return;
+    if (!show) {
+      $("railRoute").textContent = t("routeIdle");
+      return;
+    }
     const reading = route.reading;
     pill.textContent = reading.label || (routeOn ? t("checkingRoute") : "");
     pill.classList.toggle("demo", reading.status === "demo");
@@ -628,17 +662,10 @@ export async function boot(): Promise<void> {
     $("visLabel").textContent = visibility.visibilityLabel;
     const spd = speed.speedKmh;
     $("speedNow").textContent = spd == null ? "--" : String(spd);
-    $("speedSafe").textContent = String(visibility.safeSpeedKmh);
-    const pill = $("speedPill");
-    const over = spd != null && spd > visibility.safeSpeedKmh;
-    const warn = spd != null && spd > visibility.safeSpeedKmh - 5;
-    pill.classList.toggle("over", over);
-    pill.classList.toggle("warn", !over && warn);
     $("railCond").textContent = conditionLabel(visibility.condition);
     $("railVis").textContent = visibility.visibilityLabel;
-    $("railSpeed").textContent = `${spd == null ? "--" : spd} / ${visibility.safeSpeedKmh} km/h`;
-    $("railSpeed").classList.toggle("over", over);
-    $("railSafe").textContent = t("safeSpeed", { km: visibility.safeSpeedKmh });
+    $("railSpeed").textContent = `${spd == null ? "--" : spd} km/h`;
+    $("railSafe").textContent = source?.kind === "demo" ? "Simulated speed" : "Camera estimates only";
     const log = $("hazardLog");
     const rows = hazards
       ? tracks.map((tr) => displayHazard(tr.alert || tr.label)).filter(Boolean)
@@ -660,13 +687,10 @@ export async function boot(): Promise<void> {
 
   function maybeSpeak(): void {
     const alerts = tracks.map((t) => t.alert).filter((a): a is string => !!a);
-    const spd = speed.speedKmh;
-    const overspeed = spd != null && spd > visibility.safeSpeedKmh;
     const phrase = phraseFor({
       condition: visibility.condition,
       prevCondition,
       alerts,
-      overspeed,
       visibilityM: visibility.visibilityM,
       prevVisibilityM,
     });
@@ -783,13 +807,19 @@ export async function boot(): Promise<void> {
   }
 
   async function switchCam(): Promise<void> {
+    const id = session;
     try {
       await camera.cycleCamera();
+      if (session !== id) return;
+      copilot.reset();
+      tracks = [];
       source = camera.asSource();
       pipeline.resetTemporal();
       updateCamTools();
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e));
+      if (session !== id) return;
+      goHome();
+      landErr.textContent = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -986,7 +1016,10 @@ export async function boot(): Promise<void> {
     try {
       if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
       if (wakeLock && !wakeLock.released) return;
-      wakeLock = await navigator.wakeLock.request("screen");
+      const id = session;
+      const lock = await navigator.wakeLock.request("screen");
+      if (!source || id !== session || (wakeLock && !wakeLock.released)) await lock.release();
+      else wakeLock = lock;
     } catch {
       /* ignore */
     }

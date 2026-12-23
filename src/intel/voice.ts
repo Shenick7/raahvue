@@ -2,7 +2,6 @@ import { speechLang, t } from "../i18n";
 
 const HAZARD: Record<string, string> = {
   on: "Voice co-pilot on.",
-  overspeed: "Speed is above the safe limit for this visibility. Ease off.",
   brake: "Brake lights close ahead.",
   pedLeft: "Pedestrian detected on left.",
   ped: "Pedestrian detected ahead.",
@@ -61,11 +60,9 @@ export function phraseFor(opts: {
   condition: string;
   prevCondition: string;
   alerts: string[];
-  overspeed: boolean;
   visibilityM: number;
   prevVisibilityM: number;
 }): string | null {
-  if (opts.overspeed) return phrase("overspeed");
   if (opts.alerts.includes("BRAKE LIGHTS AHEAD")) return phrase("brake");
   if (opts.alerts.some((a) => a.startsWith("PEDESTRIAN"))) {
     const left = opts.alerts.some((a) => a.includes("LEFT"));

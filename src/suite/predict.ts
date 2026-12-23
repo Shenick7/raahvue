@@ -1,29 +1,35 @@
 import { t } from "../i18n";
-import { parseHourMs, type HourSample, type RouteIntel } from "./routeIntel";
+import { currentHourSample, parseHourMs, type HourSample, type RouteIntel } from "./routeIntel";
 
 export interface FogPrediction {
   label: string;
-  kind: "deteriorate" | "clearing" | "stable";
+  kind: "deteriorate" | "clearing" | "stable" | "unknown";
   minutes: number | null;
 }
 
 export function predictFog(intel: RouteIntel | null, demo: boolean, now = Date.now()): FogPrediction {
-  if (demo || !intel) return demoPrediction(now);
+  if (demo) {
+    const sample = demoPrediction(now);
+    return { ...sample, label: "Demo · " + sample.label };
+  }
+  if (!intel || intel.weatherOffline) return unavailable();
   const hours = intel.segments[0]?.hours ?? [];
   return predictFromHours(hours, now, intel.utcOffsetSeconds);
 }
 
 export function predictFromHours(hours: HourSample[], now = Date.now(), offsetSec = 0): FogPrediction {
-  if (hours.length < 2) return { label: t("stableVis"), kind: "stable", minutes: null };
-  const current = nearestHour(hours, now, offsetSec);
+  const current = currentHourSample(hours, offsetSec, now);
+  if (!current || ![0, 1, 2, 3].every((h) =>
+    currentHourSample(hours, offsetSec, now + h * 3600000)?.visibilityM != null
+  )) return unavailable();
   const foggyNow = isFoggy(current);
   for (let i = 0; i < hours.length; i++) {
     const h = hours[i];
     const at = parseHourMs(h.time, offsetSec);
-    if (!Number.isFinite(at) || at < now - 20 * 60 * 1000) continue;
+    if (!Number.isFinite(at) || at <= now || h.visibilityM == null) continue;
     const mins = Math.max(0, Math.round((at - now) / 60000));
     if (!foggyNow && isFoggy(h) && mins <= 180) {
-      return { label: t("deteriorate", { min: Math.max(15, mins) }), kind: "deteriorate", minutes: mins };
+      return { label: t("deteriorate", { min: Math.max(1, mins) }), kind: "deteriorate", minutes: mins };
     }
     if (foggyNow && !isFoggy(h) && mins <= 240) {
       return { label: t("clearing", { text: formatMins(mins) }), kind: "clearing", minutes: mins };
@@ -41,17 +47,8 @@ export function demoPrediction(now = Date.now()): FogPrediction {
   return { label: t("clearing", { text: "1h 15m" }), kind: "clearing", minutes: 75 };
 }
 
-function nearestHour(hours: HourSample[], now: number, offsetSec: number): HourSample {
-  let best = hours[0];
-  let bestDt = Infinity;
-  for (const h of hours) {
-    const dt = Math.abs(parseHourMs(h.time, offsetSec) - now);
-    if (dt < bestDt) {
-      best = h;
-      bestDt = dt;
-    }
-  }
-  return best;
+function unavailable(): FogPrediction {
+  return { label: "Forecast unavailable · check Route", kind: "unknown", minutes: null };
 }
 
 function isFoggy(h: HourSample): boolean {

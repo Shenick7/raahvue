@@ -33,6 +33,7 @@ export class RouteForecast {
   enabled = false;
   reading: RouteForecastReading = idleReading();
   private cache: Cache | null = null;
+  private generation = 0;
   private inflight = false;
   private demoKm = 8.4;
   private demoHoldUntil = 0;
@@ -41,6 +42,8 @@ export class RouteForecast {
   setEnabled(on: boolean): void {
     this.enabled = on;
     if (!on) {
+      this.generation++;
+      this.cache = null;
       this.reading = idleReading();
       this.inflight = false;
     }
@@ -81,7 +84,10 @@ export class RouteForecast {
       this.reading = idleReading();
       return this.reading;
     }
-    if (!fix) {
+    if (!fix || now - fix.at > 15000) {
+      this.generation++;
+      this.inflight = false;
+      this.cache = null;
       this.reading = {
         label: t("waitGps"),
         clearKm: null,
@@ -95,19 +101,22 @@ export class RouteForecast {
       return this.reading;
     }
     if (this.inflight) return this.reading;
+    const generation = this.generation;
     this.inflight = true;
     this.reading = {
-      label: this.cache?.reading.label ?? t("checkingRoute"),
-      clearKm: this.cache?.reading.clearKm ?? null,
+      label: t("checkingRoute"),
+      clearKm: null,
       status: "loading",
-      samples: this.cache?.reading.samples ?? [],
+      samples: [],
     };
     try {
       const reading = await fetchRoute(fix);
+      if (generation !== this.generation) return this.reading;
       this.cache = { at: now, lat: fix.lat, lon: fix.lon, heading: fix.heading, reading };
       this.reading = reading;
     } catch {
-      if (this.cache) {
+      if (generation !== this.generation) return this.reading;
+      if (this.cache && !needsRefresh(this.cache, fix, Date.now())) {
         this.reading = {
           ...this.cache.reading,
           label: `${this.cache.reading.label} · ${t("cached")}`,
@@ -122,7 +131,7 @@ export class RouteForecast {
         };
       }
     } finally {
-      this.inflight = false;
+      if (generation === this.generation) this.inflight = false;
     }
     return this.reading;
   }
@@ -165,7 +174,7 @@ async function fetchRoute(fix: GeoFix): Promise<RouteForecastReading> {
     const weatherCode = numOrNull(row?.current?.weather_code);
     return {
       km: p.km,
-      visibilityM: visibilityM ?? visibilityFromCode(weatherCode),
+      visibilityM,
       weatherCode,
     };
   });
@@ -184,7 +193,7 @@ function summarize(
   samples: { km: number; visibilityM: number | null; weatherCode: number | null }[],
 ): RouteForecastReading {
   const usable = samples.filter((s) => s.visibilityM != null) as { km: number; visibilityM: number }[];
-  if (!usable.length) {
+  if (!usable.length || usable.length !== samples.length) {
     return { label: t("routeOffline"), clearKm: null, status: "offline", samples };
   }
   if (usable[0].visibilityM >= CLEAR_M) {
@@ -229,12 +238,6 @@ function radiusPoints(fix: GeoFix): { lat: number; lon: number; km: number }[] {
   return out;
 }
 
-function visibilityFromCode(code: number | null): number | null {
-  if (code == null) return null;
-  if (code === 45 || code === 48) return 200;
-  if (code >= 40 && code <= 49) return 400;
-  return null;
-}
 
 function destination(lat: number, lon: number, bearingDeg: number, distKm: number): { lat: number; lon: number } {
   const R = 6371;

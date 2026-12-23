@@ -12,13 +12,20 @@ export function mountSafetyGate(): void {
   const gate = document.getElementById("safetyGate");
   const button = document.getElementById("btnSafetyAck");
   if (!gate || !button) return;
+  let accepted = hasSafetyAck();
   const sync = (): void => {
-    const open = !hasSafetyAck();
+    const open = !accepted;
+    for (const node of document.body.children) {
+      if (node instanceof HTMLElement && node !== gate) node.inert = open;
+    }
     gate.classList.toggle("hidden", !open);
     gate.setAttribute("aria-hidden", open ? "false" : "true");
     document.body.classList.toggle("gate-open", open);
+    if (open) button.focus();
+    else document.getElementById("btnCamera")?.focus();
   };
   button.addEventListener("click", () => {
+    accepted = true;
     try {
       localStorage.setItem(ACK_KEY, "1");
     } catch {

@@ -10,11 +10,28 @@ export class SpeedSensor {
   private lastLon: number | null = null;
   private heading: number | null = null;
 
+  private generation = 0;
+
+  expire(): void {
+    if (this.fix && Date.now() - this.fix.at > 15000) this.invalidate();
+  }
+
+  private invalidate(): void {
+    this.speedKmh = null;
+    this.source = "none";
+    this.fix = null;
+    this.lastLat = this.lastLon = this.heading = null;
+  }
+
   startGps(): void {
     if (this.watchId != null) return;
     if (!navigator.geolocation) return;
+    const generation = ++this.generation;
     this.watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        if (generation !== this.generation) return;
+        this.speedKmh = null;
+        this.heading = null;
         const mps = pos.coords.speed;
         if (typeof mps === "number" && Number.isFinite(mps) && mps >= 0) {
           this.speedKmh = Math.round(mps * 3.6);
@@ -36,12 +53,14 @@ export class SpeedSensor {
           lon,
           heading: this.heading,
           speedKmh: this.speedKmh,
-          at: Date.now(),
+          at: pos.timestamp,
         };
         if (this.source === "none") this.source = "gps";
       },
-      () => {
-        /* permission denied or unavailable */
+      (err) => {
+        if (generation !== this.generation) return;
+        this.invalidate();
+        if (err.code === 1) this.stopGps();
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 },
     );
@@ -72,6 +91,7 @@ export class SpeedSensor {
   }
 
   stopGps(): void {
+    this.generation++;
     if (this.watchId != null && navigator.geolocation) {
       navigator.geolocation.clearWatch(this.watchId);
     }

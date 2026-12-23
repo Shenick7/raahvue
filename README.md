@@ -1,6 +1,6 @@
 # RaahVue
 
-Phone-first, on-device fog and night co-pilot for a dashboard-mounted phone. Enhancement, hazard brackets, visibility, safe-speed advice, and voice alerts run in the browser. Camera video stays on the device.
+Phone-first, on-device fog and night co-pilot for a dashboard-mounted phone. Enhancement, hazard brackets, visibility estimates, and voice alerts run in the browser. Camera video stays on the device.
 
 **Safety:** For passengers or dashboard-mounted phones only. Enhances visible light only — does not replace fog lights, low speed, or safe following distance.
 
@@ -10,12 +10,12 @@ Phone-first, on-device fog and night co-pilot for a dashboard-mounted phone. Enh
 - On-device object detection (COCO-SSD, loaded in the background) with a CV fallback that never blocks the app
 - Tail-light / brake-light pair tracking and oncoming high-beam lock, even when the ML model is offline
 - Automotive AR corner brackets with class labels and green / amber / red proximity
-- Live visibility distance, condition class, recommended safe speed, and GPS or demo speed
+- Estimated visibility and condition class, and GPS or demo speed
 - Opt-in Route Visibility Ahead forecast from Open-Meteo, with a demo countdown that needs no GPS
 - Toggleable hands-free voice co-pilot with rate-limited alerts
 - Toggleable AR lane / road-corridor guide
 - Phone bottom thumb dock and glanceable telemetry, plus a desktop side intelligence rail
-- Branding: RaahVue — A Shenick Jain Product
+- Branding: RaahVue — A Shenick Product
 - Four views: Cockpit, Route & Map, Planner, and Community Reports
 - Route intelligence for Indian highway presets, fog prediction, live weather map, and departure comparison
 - Dashcam recording with burned-in time, speed, visibility, and RAAHVUE overlay
@@ -35,6 +35,7 @@ npm run dev
 Production build:
 
 ```bash
+npm test  # Node 24
 npm run lint
 npm run build
 npm run preview
