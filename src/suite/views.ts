@@ -302,7 +302,7 @@ export class SuiteController {
     }
     reports.forEach((r) => {
       const line = host.querySelector(`[data-testid="report-${CSS.escape(r.id)}"] [data-expiry]`);
-      if (line) line.textContent = `${t("expiresIn")} ${expiryClock(r)} · ${r.confirms}`;
+      if (line) line.textContent = `${t("expiresIn")} ${expiryClock(r)} · ${t("confirmedBy", { n: r.confirms })}`;
     });
   }
 
@@ -435,7 +435,7 @@ function reportCard(r: FogReport): string {
   return `<article class="report-card" data-testid="report-${r.id}">
     <header><b>${escapeHtml(r.place)}</b>${r.sample ? `<span class="sample">${t("sample")}</span>` : ""}</header>
     <p>${escapeHtml(sev)}${note ? " · " + escapeHtml(note) : ""}</p>
-    <p class="fine" data-expiry="${r.expiresAt}">${t("expiresIn")} ${expiryClock(r)} · ${r.confirms}</p>
+    <p class="fine" data-expiry="${r.expiresAt}">${t("expiresIn")} ${expiryClock(r)} · ${t("confirmedBy", { n: r.confirms })}</p>
     <button type="button" class="chip" data-confirm="${r.id}" data-testid="confirm-${r.id}">${t("stillFoggy")}</button>
   </article>`;
 }

@@ -421,7 +421,13 @@ body.cockpit-live .views-chip { display: inline-flex; }
   border-radius: 12px;
   border: 1px solid #243444;
   background: #101820;
+  color: var(--txt);
   padding: 8px 10px;
+}
+.report-form select option { color: var(--txt); background: #101820; }
+.route-form input::placeholder, .report-form input::placeholder { color: var(--mut); }
+@media (min-width: 1100px) {
+  .suite > * { max-width: 1080px; margin-left: auto; margin-right: auto; }
 }
 .preset-row, .map-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .fog-card, .plan-card, .report-card {

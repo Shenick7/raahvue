@@ -31,6 +31,7 @@ const EN: Dict = {
   submitReport: "Submit report",
   stillFoggy: "Still foggy",
   expiresIn: "Expires in",
+  confirmedBy: "confirmed {n}×",
   sample: "Sample",
   sampleNoteFog: "Valley fog after Krishnagiri toll.",
   sampleNoteHaze: "Light haze on the Bengaluru approach.",
