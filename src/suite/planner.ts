@@ -35,7 +35,8 @@ export function compareDepartures(intel: RouteIntel, times: DepartureHour[], now
       bestIdx = i;
     }
   });
-  return plans.map((p, i) => ({ ...p, best: i === bestIdx }));
+  const anyData = plans.some((p) => p.worstVisM != null);
+  return plans.map((p, i) => ({ ...p, best: anyData && i === bestIdx }));
 }
 
 function scoreDeparture(intel: RouteIntel, time: DepartureHour, now: number): DeparturePlan {

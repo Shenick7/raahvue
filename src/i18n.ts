@@ -106,6 +106,7 @@ const EN: Dict = {
   demoTag: "Demo",
   noForecast: "No fog forecast yet. Open Route to load one.",
   forecastUnavailable: "Fog forecast unavailable right now.",
+  plannerNoData: "The weather forecast could not be loaded, so departure times can't be compared right now. Try again in a minute.",
   basicMode: "Basic mode: this browser has no WebGL, so fog clearing is simpler. Route, Planner and Reports work fully.",
   shortcuts: "Space compare · M voice · H HUD mirror",
   demoRouteIdle: "Demo countdown starts with a scene",

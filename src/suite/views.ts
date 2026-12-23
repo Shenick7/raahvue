@@ -272,6 +272,11 @@ export class SuiteController {
       host.innerHTML = `<p class="fine">${t("loadingRoute")}</p>`;
       return;
     }
+    if (this.intel.weatherOffline) {
+      // Without forecast data every departure looks "0% fog", which would wrongly pick a best time.
+      host.innerHTML = `<p class="fine">${t("plannerNoData")}</p>`;
+      return;
+    }
     const plans = compareDepartures(this.intel, this.departures);
     host.innerHTML = plans
       .map(
