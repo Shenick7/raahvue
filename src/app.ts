@@ -1,0 +1,1059 @@
+import {
+  CanvasRecorder,
+  downloadBlob,
+  snapshotCanvas,
+  snapshotSideBySide,
+} from "./capture";
+import { FogPipeline } from "./gl/pipeline";
+import { CopilotEngine } from "./intel/engine";
+import { SpeedSensor } from "./intel/gps";
+import { drawOverlay } from "./intel/overlay";
+import { RouteForecast } from "./intel/route";
+import type { Track, VisibilityReading } from "./intel/types";
+import { phraseFor, VoiceCopilot, voiceOnPhrase } from "./intel/voice";
+import {
+  PRESETS,
+  PRESET_META,
+  STORE_KEY,
+  applyTune,
+  autoTarget,
+  clamp,
+  cloneParams,
+  lerpParams,
+} from "./presets";
+import { CameraSession } from "./sources/camera";
+import { DEMO_SCENES, DemoRenderer } from "./sources/demo";
+import { loadMediaFile } from "./sources/media";
+import type { DemoId, FrameSource, PresetId, TuneKey, TuneParams } from "./types";
+import { TUNE_KEYS } from "./types";
+import { DashcamRecorder } from "./suite/dashcam";
+import { SuiteController } from "./suite/views";
+import { applyI18n, conditionLabel, displayHazard, t } from "./i18n";
+import { mountEyesGuides, mountSafetyGate } from "./suite/safetyGate";
+
+const TUNE_META: { k: TuneKey; name: string; min: number; max: number; step: number }[] = [
+  { k: "dehaze", name: "Dehaze", min: 0, max: 1, step: 0.01 },
+  { k: "contrast", name: "Contrast", min: 0, max: 1, step: 0.01 },
+  { k: "glare", name: "Glare Guard", min: 0, max: 1, step: 0.01 },
+  { k: "shadow", name: "Shadow Lift", min: 0, max: 1, step: 0.01 },
+  { k: "sharp", name: "Sharpness", min: 0, max: 1, step: 0.01 },
+  { k: "edge", name: "Edge Assist", min: 0, max: 1, step: 0.01 },
+  { k: "warmth", name: "Warmth / Amber", min: 0, max: 1, step: 0.01 },
+  { k: "scale", name: "Resolution Scale", min: 0.5, max: 1.25, step: 0.05 },
+];
+
+interface Saved {
+  preset?: PresetId;
+  p?: Partial<TuneParams>;
+  split?: number;
+  compare?: boolean;
+  hazards?: boolean;
+  lanes?: boolean;
+  hud?: boolean;
+}
+
+const SHEETS = ["modeSheet", "moreSheet", "sceneSheet", "tune", "about"] as const;
+
+export async function boot(): Promise<void> {
+  const $ = <T extends HTMLElement>(id: string) => {
+    const el = document.getElementById(id);
+    if (!el) throw new Error("Missing #" + id);
+    return el as T;
+  };
+
+  const landing = $("landing");
+  const app = $("app");
+  const canvas = $<HTMLCanvasElement>("gl");
+  const ar = $<HTMLCanvasElement>("ar");
+  const vid = $<HTMLVideoElement>("vid");
+  const fileIn = $<HTMLInputElement>("file");
+  const landErr = $("landErr");
+  const toastEl = $("toast");
+  const hist = $<HTMLCanvasElement>("hist");
+
+  let pipeline: FogPipeline;
+  try {
+    pipeline = new FogPipeline(canvas);
+  } catch (e) {
+    landErr.textContent = e instanceof Error ? e.message : String(e);
+    return;
+  }
+
+  const demo = new DemoRenderer();
+  const camera = new CameraSession(vid);
+  const recorder = new CanvasRecorder();
+  const dashcam = new DashcamRecorder();
+  const copilot = new CopilotEngine();
+  const voice = new VoiceCopilot();
+  const speed = new SpeedSensor();
+  const route = new RouteForecast();
+  const suite = new SuiteController({
+    voice,
+    toast: (msg) => toast(msg),
+    isDemo: () => source?.kind === "demo",
+    openInfo: () => openAbout(landing.classList.contains("hidden") === false),
+    enterCockpitHome: () => {
+      if (!source) {
+        app.classList.add("hidden");
+        landing.classList.remove("hidden");
+        suite.onHome();
+      } else {
+        landing.classList.add("hidden");
+        app.classList.remove("hidden");
+        suite.onCockpitEnter();
+      }
+    },
+  });
+
+  let source: FrameSource | null = null;
+  let preset: PresetId = "auto";
+  let params: TuneParams = autoTarget(0.4, 0.4, 0.1, 1);
+  let compare = false;
+  let split = 0.5;
+  let hazards = true;
+  let lanes = true;
+  let hud = false;
+  let routeOn = false;
+  let lastRouteFetch = 0;
+  let idleTimer = 0;
+  let fpsCount = 0;
+  let fpsT = performance.now();
+  let lastFps = 0;
+  let digitalZoom = 1;
+  let wakeLock: WakeLockSentinel | null = null;
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinch0 = 0;
+  let zoom0 = 1;
+  let draggingWipe = false;
+  let tracks: Track[] = [];
+  let visibility: VisibilityReading = {
+    condition: "LIGHT FOG",
+    visibilityM: 90,
+    visibilityLabel: "~90m",
+    safeSpeedKmh: 40,
+    haze: 0.4,
+    luma: 0.4,
+  };
+  let prevCondition = visibility.condition;
+  let prevVisibilityM = visibility.visibilityM;
+  let lastIntel = 0;
+  let demoT0 = performance.now();
+
+  const wipe = $("wipe");
+
+  restore();
+  buildPresets();
+  buildSliders();
+  buildDemoCards($("demoGrid"), "");
+  buildDemoCards($("demoGridApp"), "app-");
+  mountEyesGuides();
+  applyI18n();
+  mountSafetyGate();
+  suite.boot();
+  window.addEventListener("resize", syncChromeHeight);
+  syncChromeHeight();
+  syncUi();
+
+  $("btnCamera").addEventListener("click", () => void startCamera());
+  $("btnFile").addEventListener("click", () => fileIn.click());
+  $("btnFileApp").addEventListener("click", () => fileIn.click());
+  $("btnAboutLand").addEventListener("click", () => openAbout(true));
+  fileIn.addEventListener("change", () => void onFile());
+  $("btnHome").addEventListener("click", goHome);
+  $("btnHomeDesk").addEventListener("click", goHome);
+  $("btnMode").addEventListener("click", () => openSheet("modeSheet"));
+  $("btnMore").addEventListener("click", () => openSheet("moreSheet"));
+  $("btnScenes").addEventListener("click", () => openSheet("sceneSheet"));
+  $("btnScenesDesk").addEventListener("click", () => openSheet("sceneSheet"));
+  $("btnTune").addEventListener("click", () => openSheet("tune"));
+  $("btnAbout").addEventListener("click", () => openAbout(false));
+  $("btnAboutDesk").addEventListener("click", () => openAbout(false));
+  $("btnCloseAbout").addEventListener("click", closeSheets);
+  $("sheetBackdrop").addEventListener("click", closeSheets);
+  document.querySelectorAll("[data-close]").forEach((el) => {
+    el.addEventListener("click", closeSheets);
+  });
+  const toggleCompare = () => {
+    compare = !compare;
+    persist();
+    syncUi();
+    bumpIdle();
+  };
+  const toggleHazards = () => {
+    hazards = !hazards;
+    copilot.hazardsOn = hazards;
+    persist();
+    syncUi();
+    bumpIdle();
+  };
+  const toggleVoice = () => {
+    voice.setEnabled(!voice.enabled);
+    if (voice.enabled) voice.speak(voiceOnPhrase(), true);
+    syncUi();
+    bumpIdle();
+  };
+  const toggleHud = () => {
+    hud = !hud;
+    persist();
+    syncUi();
+    bumpIdle();
+      toast(hud ? t("hudOn") : t("hudOff"));
+  };
+  $("btnCompare").addEventListener("click", toggleCompare);
+  $("btnCompareDesk").addEventListener("click", toggleCompare);
+  $("btnHazard").addEventListener("click", toggleHazards);
+  $("btnHazardDesk").addEventListener("click", toggleHazards);
+  $("btnVoice").addEventListener("click", toggleVoice);
+  $("btnVoiceDesk").addEventListener("click", toggleVoice);
+  $("btnHud").addEventListener("click", toggleHud);
+  $("btnHudDesk").addEventListener("click", toggleHud);
+  $("btnLanes").addEventListener("click", () => {
+    lanes = !lanes;
+    persist();
+    syncUi();
+    bumpIdle();
+  });
+  $("btnRoute").addEventListener("click", () => toggleRoute());
+  $("btnRouteDesk").addEventListener("click", () => toggleRoute());
+  $("routePill").addEventListener("click", () => {
+    if (source?.kind === "demo") {
+      toast(route.reading.label || t("routeAhead"));
+      bumpIdle();
+      return;
+    }
+    toggleRoute();
+  });
+  $("speedPill").addEventListener("click", () => {
+    if (source?.kind === "demo") return;
+    speed.startGps();
+    toast(t("gpsOn"));
+    bumpIdle();
+  });
+  const resetAuto = () => {
+    preset = "auto";
+    params = autoTarget(pipeline.getStats().haze, pipeline.getStats().luma, pipeline.getStats().highlight, 1);
+    persist();
+    syncUi();
+    toast(t("resetAuto"));
+  };
+  $("btnReset").addEventListener("click", resetAuto);
+  $("btnResetDesk").addEventListener("click", resetAuto);
+  $("btnSnap").addEventListener("click", () => void takeSnap(false));
+  $("btnSnapDesk").addEventListener("click", () => void takeSnap(false));
+  $("btnSide").addEventListener("click", () => void takeSnap(true));
+  $("btnRec").addEventListener("click", () => void toggleRec());
+  $("btnDash").addEventListener("click", () => void toggleDashcam());
+  $("btnDashDesk").addEventListener("click", () => void toggleDashcam());
+  $("btnSwitch").addEventListener("click", () => void switchCam());
+  $("btnTorch").addEventListener("click", () => void toggleTorch());
+  $<HTMLInputElement>("zoom").addEventListener("input", (e) => {
+    const v = parseFloat((e.target as HTMLInputElement).value);
+    void setZoom(v);
+  });
+
+  wipe.addEventListener("pointerdown", (e) => {
+    draggingWipe = true;
+    wipe.setPointerCapture(e.pointerId);
+    moveSplit(e.clientX);
+  });
+  wipe.addEventListener("pointermove", (e) => {
+    if (draggingWipe) moveSplit(e.clientX);
+  });
+  wipe.addEventListener("pointerup", () => {
+    draggingWipe = false;
+    persist();
+  });
+
+  canvas.addEventListener("pointerdown", onPtrDown);
+  canvas.addEventListener("pointermove", onPtrMove);
+  canvas.addEventListener("pointerup", onPtrUp);
+  canvas.addEventListener("pointercancel", onPtrUp);
+
+  window.addEventListener("keydown", (e) => {
+    if (!landing.classList.contains("hidden")) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    const map: Record<string, PresetId> = {
+      "1": "auto",
+      "2": "light",
+      "3": "dense",
+      "4": "night",
+      "5": "rain",
+      "6": "lane",
+      "7": "amber",
+      "8": "off",
+    };
+    if (map[e.key]) setPreset(map[e.key]);
+    if (e.key === "c" || e.key === "C") toggleCompare();
+    if (e.key === "t" || e.key === "T") openSheet("tune");
+    if (e.key === "h" || e.key === "H") toggleHud();
+    if (e.key === "m" || e.key === "M") toggleVoice();
+    if (e.key === " ") {
+      e.preventDefault();
+      toggleCompare();
+    }
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && source) {
+      void acquireWake();
+      if (source.element === vid) void vid.play().catch(() => undefined);
+    }
+  });
+
+  requestAnimationFrame(loop);
+  exposeTestApi();
+
+  function loop(now: number): void {
+    requestAnimationFrame(loop);
+    if (!source) return;
+    source.tick?.(now);
+    if (preset === "auto") {
+      const st = pipeline.getStats();
+      const target = autoTarget(st.haze, st.luma, st.highlight, params.scale);
+      params = lerpParams(params, target, 0.045);
+    }
+    let ok = false;
+    try {
+      ok = pipeline.render(source.element, params, compare, split, preset === "off");
+    } catch (err) {
+      console.error(err);
+    }
+    if (ok) fpsCount++;
+
+    if (source.kind === "demo") {
+      speed.tickDemo((now - demoT0) / 1000);
+      route.tickDemo(now, speed.speedKmh);
+      updateRoutePill();
+      suite.tickDemo();
+    } else if (routeOn && now - lastRouteFetch > 1200) {
+      lastRouteFetch = now;
+      void route.updateLive(speed.fix, Date.now()).then(() => updateRoutePill());
+    }
+    if (now - lastIntel > 90) {
+      lastIntel = now;
+      const wet = source.kind === "demo" ? demo.wetHint() : false;
+      const reading = copilot.analyze(source.element, pipeline.getStats(), wet, now);
+      tracks = reading.tracks;
+      visibility = reading.visibility;
+      updateTelemetry();
+      maybeSpeak();
+    }
+    drawOverlay(ar, canvas, tracks, { hazards, lanes, hud });
+
+    if (now - fpsT >= 500) {
+      lastFps = Math.round((fpsCount * 1000) / (now - fpsT));
+      fpsCount = 0;
+      fpsT = now;
+      if ($("tune").classList.contains("open") || window.matchMedia("(min-width: 900px)").matches) {
+        drawHist();
+        syncSliders();
+      }
+      placeWipe();
+      if (recorder.active || dashcam.active) updateRec();
+    }
+  }
+
+  async function startCamera(): Promise<void> {
+    landErr.textContent = "";
+    try {
+      stopSource();
+      await camera.start({ facing: "environment" });
+      source = camera.asSource();
+      pipeline.resetTemporal();
+      enterApp();
+    } catch (e) {
+      landErr.textContent = t("cameraFail", { err: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  async function startDemo(id: DemoId): Promise<void> {
+    stopSource();
+    demo.setScene(id);
+    demo.tick(performance.now());
+    source = demo.asSource();
+    demoT0 = performance.now();
+    speed.setDemo(id, 0);
+    route.resetDemo();
+    pipeline.resetTemporal();
+    enterApp();
+  }
+
+  async function onFile(): Promise<void> {
+    const f = fileIn.files?.[0];
+    fileIn.value = "";
+    if (!f) return;
+    landErr.textContent = "";
+    try {
+      stopSource();
+      camera.stop();
+      source = await loadMediaFile(f, vid);
+      pipeline.resetTemporal();
+      enterApp();
+    } catch (e) {
+      landErr.textContent = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function enterApp(): void {
+    landing.classList.add("hidden");
+    app.classList.remove("hidden");
+    copilot.startMl();
+    copilot.hazardsOn = hazards;
+    updateCamTools();
+    closeSheets();
+    suite.onCockpitEnter();
+    syncUi();
+    bumpIdle();
+    void acquireWake();
+  }
+
+  function goHome(): void {
+    stopSource();
+    app.classList.add("hidden");
+    landing.classList.remove("hidden");
+    closeSheets();
+    suite.onHome();
+    releaseWake();
+    voice.cancel();
+  }
+
+  function stopSource(): void {
+    if (recorder.active) void recorder.stop().catch(() => undefined);
+    if (dashcam.active) void dashcam.stop().catch(() => undefined);
+    source?.stop();
+    source = null;
+    camera.stop();
+    speed.clear();
+    routeOn = false;
+    route.setEnabled(false);
+    tracks = [];
+  }
+
+  function setPreset(id: PresetId): void {
+    preset = id;
+    if (id === "auto") {
+      const st = pipeline.getStats();
+      params = autoTarget(st.haze, st.luma, st.highlight, params.scale);
+    } else if (id !== "custom") {
+      const scale = params.scale;
+      params = applyTune({ ...cloneParams(PRESETS[id]), scale });
+    }
+    persist();
+    syncUi();
+    bumpIdle();
+  }
+
+  function buildPresets(): void {
+    for (const hostId of ["presets", "railPresets"]) {
+      const host = $(hostId);
+      host.innerHTML = "";
+      PRESET_META.forEach((m) => {
+        const b = document.createElement("button");
+        b.textContent = presetLabel(m.id);
+        b.title = m.hint;
+        b.dataset.preset = m.id;
+        b.dataset.testid = (hostId === "presets" ? "preset-" : "rail-preset-") + m.id;
+        b.addEventListener("click", () => {
+          setPreset(m.id);
+          closeSheets();
+        });
+        host.appendChild(b);
+      });
+    }
+  }
+
+  function buildSliders(): void {
+    for (const hostId of ["sliders", "railSliders"]) {
+      const host = $(hostId);
+      host.innerHTML = "";
+      TUNE_META.forEach((d) => {
+        const lab = document.createElement("label");
+        const name = document.createElement("span");
+        name.dataset.tuneName = d.k;
+        name.textContent = t("tune_" + d.k);
+        const val = document.createElement("span");
+        val.className = "v";
+        val.dataset.val = d.k;
+        const inp = document.createElement("input");
+        inp.type = "range";
+        inp.min = String(d.min);
+        inp.max = String(d.max);
+        inp.step = String(d.step);
+        inp.dataset.tune = d.k;
+        inp.addEventListener("input", () => {
+          params[d.k] = parseFloat(inp.value);
+          params = applyTune(params);
+          preset = "custom";
+          persist();
+          syncUi();
+        });
+        lab.append(name, val, inp);
+        host.appendChild(lab);
+      });
+    }
+  }
+
+  function buildDemoCards(host: HTMLElement, prefix: string): void {
+    host.innerHTML = "";
+    DEMO_SCENES.forEach((scene) => {
+      const btn = document.createElement("button");
+      btn.className = "demo-card";
+      btn.dataset.testid = prefix + "demo-" + scene.id;
+      const c = document.createElement("canvas");
+      c.width = 480;
+      c.height = 220;
+      demo.drawStill(scene.id, c);
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const titleKey = scene.id === "night" ? "demoNight" : scene.id === "mountain" ? "demoMountain" : scene.id === "rain" ? "demoRain" : "demoHighway";
+      const blurbKey = titleKey + "Blurb";
+      meta.innerHTML = `<b>${t(titleKey)}</b><span>${t(blurbKey)}</span>`;
+      btn.append(c, meta);
+      btn.addEventListener("click", () => void startDemo(scene.id));
+      host.appendChild(btn);
+    });
+  }
+
+  function syncUi(): void {
+    document.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => {
+      b.classList.toggle("on", b.dataset.preset === preset);
+    });
+    const modeLabel = preset === "custom" ? t("custom") : presetLabel(preset);
+    $("btnMode").textContent = modeLabel;
+    document.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => {
+      const id = b.dataset.preset as PresetId | undefined;
+      if (id && id !== "custom") b.textContent = presetLabel(id);
+    });
+    $("btnCompare").classList.toggle("on", compare);
+    $("btnCompareDesk").classList.toggle("on", compare);
+    $("btnHazard").classList.toggle("on", hazards);
+    $("btnHazardDesk").classList.toggle("on", hazards);
+    $("btnVoice").classList.toggle("on", voice.enabled);
+    $("btnVoiceDesk").classList.toggle("on", voice.enabled);
+    $("btnVoice").textContent = voice.enabled ? t("mute") : t("voice");
+    $("btnVoiceDesk").textContent = voice.enabled ? t("mute") : t("voice");
+    $("btnHazard").textContent = t("hazard");
+    $("btnHazardDesk").textContent = t("hazard");
+    $("btnHud").textContent = t("hud");
+    $("btnHudDesk").textContent = t("hud");
+    $("btnCompare").textContent = t("compare");
+    $("btnCompareDesk").textContent = t("compare");
+    $("btnMore").textContent = t("more");
+    $("btnDash").textContent = dashcam.active ? t("stopDashcam") : t("dashcam");
+    $("btnDashDesk").textContent = dashcam.active ? t("stopDashcam") : t("dashcam");
+    $("btnRec").textContent = recorder.active ? t("stop") : t("record");
+    $("btnHud").classList.toggle("on", hud);
+    $("btnHudDesk").classList.toggle("on", hud);
+    $("btnLanes").classList.toggle("on", lanes);
+    $("btnRoute").classList.toggle("on", routeOn || source?.kind === "demo");
+    $("btnRouteDesk").classList.toggle("on", routeOn || source?.kind === "demo");
+    $("compareUi").classList.toggle("hidden", !compare);
+    app.classList.toggle("hud", hud);
+    app.classList.toggle("route-on", source?.kind === "demo" || routeOn);
+    updateRoutePill();
+    syncSliders();
+    placeWipe();
+  }
+
+  function syncSliders(): void {
+    TUNE_KEYS.forEach((k) => {
+      const inp = document.querySelector<HTMLInputElement>(`input[data-tune="${k}"]`);
+      const val = document.querySelector<HTMLElement>(`[data-val="${k}"]`);
+      const name = document.querySelector<HTMLElement>(`[data-tune-name="${k}"]`);
+      if (inp) inp.value = String(params[k]);
+      if (val) val.textContent = params[k].toFixed(2);
+      if (name) name.textContent = t("tune_" + k);
+    });
+    document.querySelectorAll<HTMLElement>("[data-tune-name]").forEach((el) => {
+      const key = el.dataset.tuneName;
+      if (key) el.textContent = t("tune_" + key);
+    });
+  }
+
+  function toggleRoute(): void {
+    if (!source || source.kind === "demo") {
+      toast(t("demoRouteRunning"));
+      bumpIdle();
+      return;
+    }
+    routeOn = !routeOn;
+    route.setEnabled(routeOn);
+    if (routeOn) {
+      speed.startGps();
+      lastRouteFetch = 0;
+      toast(t("routeOnToast"));
+    } else {
+      toast(t("routeOffToast"));
+    }
+    syncUi();
+    bumpIdle();
+  }
+
+  function updateRoutePill(): void {
+    const pill = $("routePill");
+    const show = !!source && (source.kind === "demo" || routeOn);
+    pill.classList.toggle("hidden", !show);
+    if (!show) return;
+    const reading = route.reading;
+    pill.textContent = reading.label || (routeOn ? t("checkingRoute") : "");
+    pill.classList.toggle("demo", reading.status === "demo");
+    pill.classList.toggle("offline", reading.status === "offline");
+    pill.classList.toggle("heading", reading.status === "heading");
+    const railRoute = document.getElementById("railRoute");
+    if (railRoute) {
+      railRoute.textContent = show
+        ? reading.label || (routeOn ? t("checkingRoute") : "")
+        : source?.kind === "demo"
+          ? t("demoRouteIdle")
+          : t("routeIdle");
+    }
+  }
+
+  function updateTelemetry(): void {
+    $("condLabel").textContent = conditionLabel(visibility.condition);
+    $("visLabel").textContent = visibility.visibilityLabel;
+    const spd = speed.speedKmh;
+    $("speedNow").textContent = spd == null ? "--" : String(spd);
+    $("speedSafe").textContent = String(visibility.safeSpeedKmh);
+    const pill = $("speedPill");
+    const over = spd != null && spd > visibility.safeSpeedKmh;
+    const warn = spd != null && spd > visibility.safeSpeedKmh - 5;
+    pill.classList.toggle("over", over);
+    pill.classList.toggle("warn", !over && warn);
+    $("railCond").textContent = conditionLabel(visibility.condition);
+    $("railVis").textContent = visibility.visibilityLabel;
+    $("railSpeed").textContent = `${spd == null ? "--" : spd} / ${visibility.safeSpeedKmh} km/h`;
+    $("railSpeed").classList.toggle("over", over);
+    $("railSafe").textContent = t("safeSpeed", { km: visibility.safeSpeedKmh });
+    const log = $("hazardLog");
+    const rows = hazards
+      ? tracks.map((tr) => displayHazard(tr.alert || tr.label)).filter(Boolean)
+      : [];
+    log.innerHTML = rows.length
+      ? rows.slice(0, 6).map((row) => `<li>${row}</li>`).join("")
+      : `<li>${t("noHazards")}</li>`;
+    const dot = $("aiDot");
+    dot.className = "ai-dot " + copilot.aiStatus;
+    const alerts = tracks.map((t) => t.alert).filter((a): a is string => !!a);
+    const banner = $("alertBanner");
+    if (hazards && alerts.length) {
+      banner.textContent = displayHazard(alerts[0]);
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
+  function maybeSpeak(): void {
+    const alerts = tracks.map((t) => t.alert).filter((a): a is string => !!a);
+    const spd = speed.speedKmh;
+    const overspeed = spd != null && spd > visibility.safeSpeedKmh;
+    const phrase = phraseFor({
+      condition: visibility.condition,
+      prevCondition,
+      alerts,
+      overspeed,
+      visibilityM: visibility.visibilityM,
+      prevVisibilityM,
+    });
+    if (phrase) voice.speak(phrase);
+    prevCondition = visibility.condition;
+    prevVisibilityM = visibility.visibilityM;
+  }
+
+  function drawHist(): void {
+    paintHist(hist);
+    const desk = document.getElementById("histDesk") as HTMLCanvasElement | null;
+    if (desk) paintHist(desk);
+  }
+
+  function paintHist(target: HTMLCanvasElement): void {
+    const ctx = target.getContext("2d");
+    if (!ctx) return;
+    const bins = pipeline.getStats().hist;
+    const w = target.width;
+    const h = target.height;
+    ctx.fillStyle = "#05080c";
+    ctx.fillRect(0, 0, w, h);
+    let max = 1;
+    for (let i = 0; i < bins.length; i++) max = Math.max(max, bins[i]);
+    const bw = w / bins.length;
+    ctx.fillStyle = "#38bdf8";
+    for (let i = 0; i < bins.length; i++) {
+      const bh = (bins[i] / max) * (h - 4);
+      ctx.fillRect(i * bw, h - bh, Math.max(1, bw - 0.5), bh);
+    }
+  }
+
+  function placeWipe(): void {
+    wipe.style.left = `${split * 100}%`;
+  }
+
+  function moveSplit(clientX: number): void {
+    const r = canvas.getBoundingClientRect();
+    let x = (clientX - r.left) / Math.max(1, r.width);
+    if (hud) x = 1 - x;
+    split = clamp(x, 0.04, 0.96);
+    placeWipe();
+  }
+
+  function onPtrDown(e: PointerEvent): void {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch0 = Math.hypot(a.x - b.x, a.y - b.y);
+      zoom0 = camera.caps.zoom ? camera.zoom : digitalZoom;
+    }
+    bumpIdle();
+  }
+
+  function onPtrMove(e: PointerEvent): void {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && pinch0 > 0) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      void setZoom(zoom0 * (d / pinch0));
+    }
+  }
+
+  function onPtrUp(e: PointerEvent): void {
+    const start = pointers.get(e.pointerId);
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch0 = 0;
+    if (start && pointers.size === 0) {
+      const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      if (moved < 10 && !draggingWipe) {
+        app.classList.toggle("idle");
+        if (!app.classList.contains("idle")) bumpIdle();
+      }
+    }
+  }
+
+  async function setZoom(v: number): Promise<void> {
+    if (source?.kind === "camera" && camera.caps.zoom) {
+      await camera.setZoom(v);
+      $<HTMLInputElement>("zoom").value = String(camera.zoom);
+    } else {
+      digitalZoom = clamp(v, 1, 3);
+      canvas.style.transform = digitalZoom === 1 ? "" : `scale(${digitalZoom})`;
+      $<HTMLInputElement>("zoom").value = String(digitalZoom);
+    }
+  }
+
+  function updateCamTools(): void {
+    const cam = source?.kind === "camera";
+    $("camTools").classList.toggle("hidden", !cam);
+    $("btnSwitch").hidden = !cam;
+    $("btnTorch").hidden = !(cam && camera.caps.torch);
+    const zoomWrap = $("zoomWrap");
+    if (cam) {
+      zoomWrap.classList.remove("hidden");
+      const z = $<HTMLInputElement>("zoom");
+      if (camera.caps.zoom) {
+        z.min = String(camera.caps.zoom.min);
+        z.max = String(camera.caps.zoom.max);
+        z.step = String(camera.caps.zoom.step);
+        z.value = String(camera.zoom);
+      } else {
+        z.min = "1";
+        z.max = "3";
+        z.step = "0.05";
+        z.value = String(digitalZoom);
+      }
+    } else {
+      zoomWrap.classList.add("hidden");
+      canvas.style.transform = "";
+      digitalZoom = 1;
+    }
+  }
+
+  async function switchCam(): Promise<void> {
+    try {
+      await camera.cycleCamera();
+      source = camera.asSource();
+      pipeline.resetTemporal();
+      updateCamTools();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function toggleTorch(): Promise<void> {
+    try {
+      await camera.setTorch(!camera.torchOn);
+      $("btnTorch").classList.toggle("on", camera.torchOn);
+    } catch {
+      toast(t("torchMissing"));
+    }
+  }
+
+  async function takeSnap(side: boolean): Promise<void> {
+    if (!source) return;
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      if (side) await snapshotSideBySide(source.element, canvas, `raahvue-compare-${stamp}.png`);
+      else await snapshotCanvas(canvas, `raahvue-${stamp}.png`);
+      toast(side ? t("savedCompare") : t("savedSnap"));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+    bumpIdle();
+  }
+
+  async function toggleRec(): Promise<void> {
+    try {
+      if (!recorder.active) {
+        recorder.start(canvas);
+        $("btnRec").classList.add("on");
+        $("btnRec").textContent = t("stop");
+        $("recPill").classList.remove("hidden");
+        toast(t("recording"));
+      } else {
+        const blob = await recorder.stop();
+        const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+        downloadBlob(blob, `raahvue-${Date.now()}.${ext}`);
+        $("btnRec").classList.remove("on");
+        $("btnRec").textContent = t("record");
+        $("recPill").classList.add("hidden");
+        toast(t("savedRec"));
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+    bumpIdle();
+  }
+
+  async function toggleDashcam(): Promise<void> {
+    if (!source) {
+      toast(t("dashcamNeed"));
+      return;
+    }
+    try {
+      if (!dashcam.active) {
+        dashcam.start(canvas, () => ({
+          speedKmh: speed.speedKmh,
+          visibility: visibility.visibilityLabel,
+          condition: conditionLabel(visibility.condition),
+        }));
+        $("btnDash").classList.add("on");
+        $("btnDashDesk").classList.add("on");
+        $("btnDash").textContent = t("stopDashcam");
+        $("btnDashDesk").textContent = t("stopDashcam");
+        $("recPill").classList.remove("hidden");
+        toast(t("dashcamOn"));
+      } else {
+        await dashcam.stop();
+        $("btnDash").classList.remove("on");
+        $("btnDashDesk").classList.remove("on");
+        $("btnDash").textContent = t("dashcam");
+        $("btnDashDesk").textContent = t("dashcam");
+        $("recPill").classList.add("hidden");
+        toast(t("dashcamSaved"));
+      }
+    } catch (e) {
+      $("btnDash").classList.remove("on");
+      $("btnDashDesk").classList.remove("on");
+      $("btnDash").textContent = t("dashcam");
+      $("btnDashDesk").textContent = t("dashcam");
+      $("recPill").classList.add("hidden");
+      toast(e instanceof Error ? e.message : t("dashcamFail"));
+    }
+    bumpIdle();
+  }
+
+  function updateRec(): void {
+    const started = dashcam.active ? dashcam.startedAt : recorder.startedAt;
+    const s = Math.floor((performance.now() - started) / 1000);
+    $("recTime").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function presetLabel(id: PresetId): string {
+    const keys: Record<string, string> = {
+      auto: "smartAuto",
+      light: "lightFog",
+      dense: "denseFogMode",
+      night: "nightBoost",
+      rain: "rainGlare",
+      lane: "laneAssist",
+      amber: "amberNight",
+      off: "off",
+    };
+    return t(keys[id] ?? "smartAuto");
+  }
+
+  function openAbout(fromLand: boolean): void {
+    if (fromLand || app.classList.contains("hidden")) {
+      landing.classList.add("hidden");
+      app.classList.remove("hidden");
+    }
+    app.classList.add("sheet-open");
+    openSheet("about");
+  }
+
+  function openSheet(id: (typeof SHEETS)[number]): void {
+    SHEETS.forEach((s) => $(s).classList.toggle("open", s === id));
+    $("sheetBackdrop").classList.remove("hidden");
+    bumpIdle();
+    if (id === "tune") {
+      drawHist();
+      syncSliders();
+    }
+  }
+
+  function closeSheets(): void {
+    SHEETS.forEach((s) => $(s).classList.remove("open"));
+    $("sheetBackdrop").classList.add("hidden");
+    app.classList.remove("sheet-open");
+    if (!source && suite.view === "cockpit") {
+      app.classList.add("hidden");
+      landing.classList.remove("hidden");
+      suite.onHome();
+    } else if (!source && suite.view !== "cockpit") {
+      app.classList.add("hidden");
+      suite.setView(suite.view);
+    }
+  }
+
+  function syncChromeHeight(): void {
+    const chrome = document.getElementById("chrome");
+    if (!chrome || chrome.offsetHeight < 8) return;
+    document.documentElement.style.setProperty("--chrome-h", `${chrome.offsetHeight}px`);
+  }
+
+  function bumpIdle(): void {
+    app.classList.remove("idle");
+    window.clearTimeout(idleTimer);
+    idleTimer = window.setTimeout(() => {
+      const sheetOpen = SHEETS.some((s) => $(s).classList.contains("open"));
+      if (!sheetOpen && !draggingWipe) app.classList.add("idle");
+    }, 5200);
+  }
+
+  function persist(): void {
+    try {
+      localStorage.setItem(
+        STORE_KEY,
+        JSON.stringify({ preset, p: params, split, compare, hazards, lanes, hud }),
+      );
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function restore(): void {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null") as Saved | null;
+      if (!saved) return;
+      if (saved.preset) preset = saved.preset;
+      if (saved.p) params = applyTune({ ...params, ...saved.p });
+      if (typeof saved.split === "number") split = saved.split;
+      if (typeof saved.compare === "boolean") compare = saved.compare;
+      if (typeof saved.hazards === "boolean") hazards = saved.hazards;
+      if (typeof saved.lanes === "boolean") lanes = saved.lanes;
+      if (typeof saved.hud === "boolean") hud = saved.hud;
+      if (preset !== "auto" && preset !== "custom") {
+        params = applyTune({ ...cloneParams(PRESETS[preset]), scale: params.scale });
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function toast(msg: string): void {
+    toastEl.textContent = msg;
+    toastEl.classList.remove("hidden");
+    window.setTimeout(() => toastEl.classList.add("hidden"), 1800);
+  }
+
+  async function acquireWake(): Promise<void> {
+    try {
+      if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+      if (wakeLock && !wakeLock.released) return;
+      wakeLock = await navigator.wakeLock.request("screen");
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function releaseWake(): void {
+    void wakeLock?.release();
+    wakeLock = null;
+  }
+
+  function exposeTestApi(): void {
+    const api = {
+      startDemo,
+      setPreset,
+      setCompare: (on: boolean) => {
+        compare = on;
+        syncUi();
+      },
+      setSplit: (v: number) => {
+        split = clamp(v, 0.04, 0.96);
+        placeWipe();
+      },
+      setHazards: (on: boolean) => {
+        hazards = on;
+        copilot.hazardsOn = hazards;
+        syncUi();
+      },
+      setVoice: (on: boolean) => {
+        voice.setEnabled(on);
+        syncUi();
+      },
+      setHud: (on: boolean) => {
+        hud = on;
+        syncUi();
+      },
+      setLanes: (on: boolean) => {
+        lanes = on;
+        syncUi();
+      },
+      setRoute: (on: boolean) => {
+        if (source?.kind === "demo") return;
+        if (routeOn !== on) toggleRoute();
+      },
+      setView: (view: "cockpit" | "route" | "planner" | "reports") => suite.setView(view),
+      forecastRoute: () => suite.setView("route"),
+      toggleDashcam: () => toggleDashcam(),
+      openTune: () => openSheet("tune"),
+      snapshot: () => takeSnap(false),
+      getState: () => ({
+        preset,
+        compare,
+        split,
+        hazards,
+        lanes,
+        hud,
+        voice: voice.enabled,
+        params: { ...params },
+        source: source?.kind ?? null,
+        fps: lastFps,
+        stats: pipeline.getStats(),
+        gl: pipeline.metrics(),
+        tracks: tracks.map((t) => ({ ...t })),
+        visibility: { ...visibility },
+        speedKmh: speed.speedKmh,
+        speedSource: speed.source,
+        aiStatus: copilot.aiStatus,
+        alerts: tracks.map((t) => t.alert).filter(Boolean),
+        routeOn: routeOn || source?.kind === "demo",
+        route: { ...route.reading },
+        gpsWatching: speed.fix != null || speed.source === "gps",
+        view: suite.view,
+        dashcam: dashcam.active,
+        dashcamHud: dashcam.lastHud,
+        routeIntel: suite.intel
+          ? {
+              distanceKm: suite.intel.distanceKm,
+              nextClear: suite.intel.nextClearLabel,
+              segments: suite.intel.segments.length,
+            }
+          : null,
+      }),
+    };
+    (window as unknown as { __clearlane: typeof api }).__clearlane = api;
+  }
+}
