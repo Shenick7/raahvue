@@ -1,3 +1,4 @@
+import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { t } from "../i18n";
 import { fetchJson } from "./net";

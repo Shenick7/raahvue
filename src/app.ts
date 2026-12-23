@@ -4,7 +4,8 @@ import {
   snapshotCanvas,
   snapshotSideBySide,
 } from "./capture";
-import { FogPipeline } from "./gl/pipeline";
+import { BasicPipeline } from "./gl/basic";
+import { FogPipeline, type FramePipeline } from "./gl/pipeline";
 import { CopilotEngine } from "./intel/engine";
 import { SpeedSensor } from "./intel/gps";
 import { drawOverlay } from "./intel/overlay";
@@ -63,7 +64,7 @@ export async function boot(): Promise<void> {
 
   const landing = $("landing");
   const app = $("app");
-  const canvas = $<HTMLCanvasElement>("gl");
+  let canvas = $<HTMLCanvasElement>("gl");
   const ar = $<HTMLCanvasElement>("ar");
   const vid = $<HTMLVideoElement>("vid");
   const fileIn = $<HTMLInputElement>("file");
@@ -71,12 +72,24 @@ export async function boot(): Promise<void> {
   const toastEl = $("toast");
   const hist = $<HTMLCanvasElement>("hist");
 
-  let pipeline: FogPipeline;
+  let pipeline: FramePipeline;
   try {
     pipeline = new FogPipeline(canvas);
   } catch (e) {
-    landErr.textContent = e instanceof Error ? e.message : String(e);
-    return;
+    // No WebGL, or the GPU driver rejected a shader. Keep the whole app usable
+    // (route, planner, reports, demos, hazards) on a plain 2D canvas instead of stopping here.
+    console.warn("RaahVue: WebGL pipeline unavailable, using basic mode", e);
+    const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    try {
+      pipeline = new BasicPipeline(canvas);
+      landErr.textContent = t("basicMode");
+      landErr.classList.add("note");
+    } catch (e2) {
+      landErr.textContent = e2 instanceof Error ? e2.message : String(e2);
+      return;
+    }
   }
 
   const demo = new DemoRenderer();

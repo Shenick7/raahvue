@@ -30,6 +30,7 @@ button { cursor: pointer; }
 #vid { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .hidden { display: none !important; }
 .err { color: #ff8d80; min-height: 1.2em; margin: 8px 0 0; }
+.err.note { color: #f5c46b; }
 
 #landing {
   position: fixed;

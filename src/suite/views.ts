@@ -1,7 +1,7 @@
 import { applyI18n, t } from "../i18n";
 import { fogSoonPhrase, routeAheadPhrase, type VoiceCopilot } from "../intel/voice";
 import { promptInstall, watchInstall } from "./install";
-import { WeatherMap } from "./map";
+import type { WeatherMap } from "./map";
 import { compareDepartures, DEFAULT_DEPARTURES, fogWord, formatVis, type DepartureHour } from "./planner";
 import { predictFog } from "./predict";
 import { addReport, confirmReport, expiryClock, loadReports, type FogReport, type ReportSeverity } from "./reports";
@@ -361,9 +361,10 @@ export class SuiteController {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        // Round to ~1 km before it leaves the device (routing + weather services).
         const origin: LatLon = {
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
+          lat: Math.round(pos.coords.latitude * 100) / 100,
+          lon: Math.round(pos.coords.longitude * 100) / 100,
           label: t("myGps"),
         };
         const dest = (document.getElementById("destInput") as HTMLInputElement | null)?.value || "Bengaluru";
@@ -377,7 +378,11 @@ export class SuiteController {
   private async ensureMap(): Promise<void> {
     const host = document.getElementById("weatherMap");
     if (!host) return;
-    if (!this.map) this.map = new WeatherMap(host);
+    if (!this.map) {
+      // Leaflet (~150 kB) loads only when a map is actually needed.
+      const { WeatherMap } = await import("./map");
+      if (!this.map) this.map = new WeatherMap(host);
+    }
     await this.map.mount();
     if (this.intel) this.map.drawRoute(this.intel);
     this.map.drawReports(loadReports());

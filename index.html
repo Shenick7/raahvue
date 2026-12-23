@@ -4,19 +4,28 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="theme-color" content="#000000" />
     <meta
       name="description"
-      content="RaahVue — A Shenick Jain Product. Phone-first on-device fog and night co-pilot. Hazard brackets, visibility, safe speed, and voice alerts. Camera video stays on this device."
+      content="RaahVue — A Shenick Jain Product. Phone-first fog and night co-pilot: clearer camera view, hazard brackets, visibility estimate, route fog forecast and voice alerts. Camera video stays on this device."
     />
+    <link rel="canonical" href="https://raahvue.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RaahVue" />
+    <meta property="og:url" content="https://raahvue.vercel.app/" />
     <meta property="og:title" content="RaahVue — A Shenick Jain Product" />
-    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:description" content="Phone-first fog and night co-pilot: clearer camera view, hazard alerts, visibility estimate and route fog forecast. Camera video stays on your device." />
+    <meta property="og:image" content="https://raahvue.vercel.app/og.jpg" />
+    <meta property="og:image:alt" content="RaahVue — A Shenick Jain Product" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="RaahVue — A Shenick Jain Product" />
+    <meta name="twitter:description" content="Phone-first fog and night co-pilot with route fog forecast and voice alerts." />
+    <meta name="twitter:image" content="https://raahvue.vercel.app/og.jpg" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -89,8 +98,8 @@
 
     <div id="app" class="app hidden" data-testid="app">
       <div class="stage" id="stage">
-        <canvas id="gl" data-testid="canvas"></canvas>
-        <canvas id="ar" data-testid="ar-overlay"></canvas>
+        <canvas id="gl" data-testid="canvas" aria-label="Enhanced camera view"></canvas>
+        <canvas id="ar" data-testid="ar-overlay" aria-hidden="true"></canvas>
       </div>
 
       <div class="compare-ui hidden" id="compareUi" data-testid="compare-ui">
@@ -109,17 +118,17 @@
         <div class="tele-speed" id="speedPill" data-testid="speed">
           <span id="speedNow">--</span>
           <span class="sep">/</span>
-          <span id="speedSafe">--</span>
+          <span id="speedSafe" title="Suggested max speed (estimate)">--</span>
           <span class="unit">km/h</span>
         </div>
-        <span class="ai-dot" id="aiDot" data-testid="ai-status" title="AI status"></span>
+        <span class="ai-dot" id="aiDot" data-testid="ai-status" title="AI status" role="img" aria-label="AI status"></span>
       </div>
 
       <div class="hud-stack" id="hudStack">
         <button class="route-pill hidden" id="routePill" data-testid="route-forecast" type="button">Clear (~1km+) in 8.4 km</button>
         <p class="fog-mini hidden" id="cockpitFog" data-fog-card data-testid="cockpit-fog">Stable visibility for the next 3 hours</p>
         <p class="next-mini hidden" id="cockpitNextClear" data-testid="cockpit-next-clear"></p>
-        <div class="alert-banner hidden" id="alertBanner" data-testid="alert-banner"></div>
+        <div class="alert-banner hidden" id="alertBanner" data-testid="alert-banner" role="alert"></div>
       </div>
       <div class="rec-pill hidden" id="recPill">REC <span id="recTime">0:00</span></div>
       <button class="views-chip" id="btnViews" data-testid="views-chip" type="button" data-i18n="views">Views</button>
@@ -191,7 +200,7 @@
           <p class="rail-cond" id="railCond">DENSE FOG</p>
           <p class="rail-vis" id="railVis">~40m</p>
           <p class="rail-speed" id="railSpeed">-- / -- km/h</p>
-          <p class="rail-safe" id="railSafe">Safe speed --</p>
+          <p class="rail-safe" id="railSafe">Suggested max --</p>
         </section>
         <section class="rail-card">
           <h2 data-i18n="routeAhead">Route ahead</h2>
@@ -282,9 +291,9 @@
         <p class="fine" data-i18n="plannerHint">Compare visibility for three departure times on the current route.</p>
       </div>
       <div class="depart-row">
-        <label>5:00 AM<input id="depA" data-testid="dep-a" type="time" value="05:00" /></label>
-        <label>7:00 AM<input id="depB" data-testid="dep-b" type="time" value="07:00" /></label>
-        <label>9:00 AM<input id="depC" data-testid="dep-c" type="time" value="09:00" /></label>
+        <label>Departure 1<input id="depA" data-testid="dep-a" type="time" value="05:00" /></label>
+        <label>Departure 2<input id="depB" data-testid="dep-b" type="time" value="07:00" /></label>
+        <label>Departure 3<input id="depC" data-testid="dep-c" type="time" value="09:00" /></label>
         <button type="button" class="btn primary" id="btnPlan" data-testid="compare-departures" data-i18n="departCompare">Compare departure times</button>
       </div>
       <div class="plan-grid" id="plannerCards" data-testid="planner-cards"></div>
@@ -296,15 +305,15 @@
         <p class="fine" data-i18n="reportsLocal">Reports on this build are saved on this device. Sample reports are labeled Sample.</p>
       </div>
       <form class="report-form" id="reportForm" data-testid="report-form">
-        <input id="reportPlace" data-testid="report-place" data-i18n-placeholder="place" placeholder="Highway or place" required />
-        <select id="reportSeverity" data-testid="report-severity">
+        <input id="reportPlace" aria-label="Highway or place" data-testid="report-place" data-i18n-placeholder="place" placeholder="Highway or place" maxlength="80" required />
+        <select id="reportSeverity" aria-label="Condition" data-testid="report-severity">
           <option value="haze" data-i18n="lightHaze">Light Haze</option>
           <option value="fog" data-i18n="denseFog">Dense Fog</option>
           <option value="zero" data-i18n="zeroVis">Zero Visibility</option>
           <option value="rain" data-i18n="heavyRain">Heavy Rain</option>
         </select>
-        <input id="reportNote" data-testid="report-note" data-i18n-placeholder="note" placeholder="Short note" />
-        <select id="reportTtl" data-testid="report-ttl">
+        <input id="reportNote" aria-label="Short note" maxlength="140" data-testid="report-note" data-i18n-placeholder="note" placeholder="Short note" />
+        <select id="reportTtl" aria-label="Report expires after" data-testid="report-ttl">
           <option value="30" data-i18n="ttl30">30 min</option>
           <option value="60" data-i18n="ttl60" selected>60 min</option>
           <option value="90" data-i18n="ttl90">90 min</option>

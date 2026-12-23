@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://raahvue.vercel.app/sitemap.xml

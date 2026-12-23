@@ -28,19 +28,29 @@ interface Target {
 export interface PipelineMetrics {
   width: number;
   height: number;
-  version: 1 | 2;
+  /** 2 = WebGL2, 1 = WebGL1, 0 = basic 2D canvas fallback. */
+  version: 0 | 1 | 2;
+}
+
+/** Shared surface of the WebGL pipeline and the 2D fallback. */
+export interface FramePipeline {
+  metrics(): PipelineMetrics;
+  getStats(): SceneStats;
+  resetTemporal(): void;
+  render(source: TexImageSource, params: TuneParams, compare: boolean, split: number, off: boolean): boolean;
 }
 
 const STATS_W = 96;
 const STATS_H = 54;
 
-export class FogPipeline {
+export class FogPipeline implements FramePipeline {
   readonly canvas: HTMLCanvasElement;
   readonly gl: GL;
   readonly version: 1 | 2;
   private programs: Record<string, Program> = {};
-  private quad: WebGLBuffer;
-  private frameTex: WebGLTexture;
+  private quad!: WebGLBuffer;
+  private frameTex!: WebGLTexture;
+  private lost = false;
   private buffers: Record<string, Target> | null = null;
   private W = 0;
   private H = 0;
@@ -71,6 +81,30 @@ export class FogPipeline {
     if (!gl) throw new Error("WebGL is not available on this device or browser.");
     this.gl = gl;
     this.version = gl2 ? 2 : 1;
+    this.initGpu();
+    // Phones drop the GPU context when the app is backgrounded or memory is short.
+    // Keep the canvas alive and rebuild every GPU object when the context returns.
+    canvas.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      this.lost = true;
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      try {
+        this.initGpu();
+        this.lost = false;
+      } catch (err) {
+        console.error(err);
+      }
+    });
+  }
+
+  private initGpu(): void {
+    const gl = this.gl;
+    this.programs = {};
+    this.buffers = null;
+    this.W = 0;
+    this.H = 0;
+    this.resetAcc = true;
     this.quad = must(gl.createBuffer(), "buffer");
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -85,9 +119,6 @@ export class FogPipeline {
     this.programs.copy = this.program(FS_COPY);
     this.programs.fin = this.program(FS_FINAL);
     this.frameTex = this.newTex(0, 0);
-    canvas.addEventListener("webglcontextlost", (e) => {
-      e.preventDefault();
-    });
   }
 
   metrics(): PipelineMetrics {
@@ -109,6 +140,7 @@ export class FogPipeline {
     split: number,
     off: boolean,
   ): boolean {
+    if (this.lost || this.gl.isContextLost()) return false;
     const size = sourceSize(source);
     if (!size) return false;
     const scale = clamp(params.scale, 0.5, 1.25);
@@ -413,7 +445,7 @@ export class FogPipeline {
   }
 }
 
-function sourceSize(source: TexImageSource): [number, number] | null {
+export function sourceSize(source: TexImageSource): [number, number] | null {
   if (source instanceof HTMLVideoElement) {
     if (source.readyState < 2 || !source.videoWidth) return null;
     return [source.videoWidth, source.videoHeight];
@@ -432,7 +464,7 @@ function sourceSize(source: TexImageSource): [number, number] | null {
   return null;
 }
 
-function emptyStats(): SceneStats {
+export function emptyStats(): SceneStats {
   return {
     airR: 0.8,
     airG: 0.82,
