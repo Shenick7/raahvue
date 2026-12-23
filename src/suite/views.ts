@@ -129,6 +129,7 @@ export class SuiteController {
 
   nextClearLabel(): string {
     if (!this.intel) return "";
+    if (this.intel.weatherOffline || this.intel.fallback) return "Unavailable";
     return this.intel.nextClearLabel;
   }
 
@@ -236,11 +237,20 @@ export class SuiteController {
     document.getElementById("togRain")?.addEventListener("click", () => void this.toggleLayer("rain"));
     document.getElementById("togFog")?.addEventListener("click", () => void this.toggleLayer("fog"));
     document.getElementById("togReports")?.addEventListener("click", () => void this.toggleLayer("reports"));
-    document.getElementById("segmentList")?.addEventListener("click", (e) => {
-      const item = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-km]");
+    const focusSeg = (item: HTMLElement | null) => {
       if (!item) return;
-      const km = Number(item.dataset.km);
-      if (Number.isFinite(km)) this.map?.focusSegment(km);
+      const index = Number(item.dataset.index);
+      if (Number.isInteger(index)) this.map?.focusSegment(index);
+    };
+    document.getElementById("segmentList")?.addEventListener("click", (e) => {
+      focusSeg((e.target as HTMLElement | null)?.closest<HTMLElement>("[data-index]") ?? null);
+    });
+    document.getElementById("segmentList")?.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const item = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-index]");
+      if (!item) return;
+      e.preventDefault();
+      focusSeg(item);
     });
   }
 
@@ -248,6 +258,15 @@ export class SuiteController {
     document.getElementById("btnPlan")?.addEventListener("click", () => {
       this.readDepartureInputs();
       this.paintPlanner();
+    });
+    ["depA", "depB", "depC"].forEach((id) => {
+      const el = document.getElementById(id);
+      const update = () => {
+        this.readDepartureInputs();
+        this.paintPlanner();
+      };
+      el?.addEventListener("change", update);
+      el?.addEventListener("input", update);
     });
   }
 
@@ -295,8 +314,8 @@ export class SuiteController {
     if (status) {
       const parts = [
         `${intel.origin.label} → ${intel.destination.label}`,
-        ...(intel.weatherOffline ? ["Offline"] : []),
-        new Date(intel.fetchedAt).toLocaleTimeString(),
+        ...(intel.cached ? ["Cached/offline"] : intel.weatherOffline ? ["Offline"] : []),
+        new Date(intel.fetchedAt).toLocaleString(),
       ];
       if (intel.fallback) {
         // Approx. corridor only: no road km/min exist, so none are shown.
@@ -313,8 +332,8 @@ export class SuiteController {
       status.textContent = parts.join(" · ");
     }
     const next = document.getElementById("nextClear");
-    if (intel.weatherOffline || intel.fallback) intel.nextClearLabel = "Unavailable";
-    if (next) next.textContent = `${t("nextClear")}: ${intel.nextClearLabel}`;
+    const nextClearLabel = intel.weatherOffline || intel.fallback ? "Unavailable" : intel.nextClearLabel;
+    if (next) next.textContent = `${t("nextClear")}: ${nextClearLabel}`;
     const list = document.getElementById("segmentList");
     if (list) {
       list.innerHTML = intel.segments
@@ -324,7 +343,7 @@ export class SuiteController {
           // Fallback segment km is internal sample spacing, not a road
           // position: label samples by number instead of inventing km.
           const label = intel.fallback || !Number.isFinite(s.km) ? `Sample ${i + 1}` : `${s.km.toFixed(0)} km`;
-          return `<li class="seg${fog}" data-km="${s.km}" data-testid="segment-${Math.round(s.km)}" role="button" tabindex="0"><b>${label}</b><span>${vis}</span></li>`;
+          return `<li class="seg${fog}" data-index="${i}" data-km="${s.km}" data-testid="segment-${i}" role="button" tabindex="0"><b>${label}</b><span>${vis}</span></li>`;
         })
         .join("");
     }
@@ -355,13 +374,19 @@ export class SuiteController {
       return;
     }
     const plans = compareDepartures(this.intel, this.departures);
-    if (this.intel.weatherOffline || this.intel.fallback || plans.some(p => p.worstVisM == null)) {
+    const usableHours = this.intel.segments.some((seg) => seg.hours.length > 0);
+    if (this.intel.fallback || (!usableHours && this.intel.weatherOffline) || plans.every((p) => p.worstVisM == null)) {
       host.textContent = t("plannerNoData");
       return;
     }
     host.innerHTML = plans
-      .map(
-        (p) => `<article class="plan-card${p.best ? " best" : ""}" data-testid="plan-${p.hour}">
+      .map((p) =>
+        p.worstVisM == null
+          ? `<article class="plan-card" data-testid="plan-${p.hour}">
+          <h3>${p.label}</h3>
+          <p>${t("plannerWindowUnavailable")}</p>
+        </article>`
+          : `<article class="plan-card${p.best ? " best" : ""}" data-testid="plan-${p.hour}">
           <h3>${p.label}${p.best ? ` · ${t("bestWindow")}` : ""}</h3>
           <p>${t("worstVis")}: <b>${formatVis(p.worstVisM)}</b></p>
           <p>${t("fogRisk")}: <b>${p.fogRisk ?? "—"}% of samples</b></p>
@@ -485,6 +510,7 @@ export class SuiteController {
       if (!this.map) this.map = new WeatherMap(host);
     }
     await this.map.mount();
+    document.getElementById("togRain")?.classList.toggle("on", this.map.layers.rain);
     if (this.intel) this.map.drawRoute(this.intel);
     this.map.drawReports(loadReports());
   }
@@ -492,9 +518,11 @@ export class SuiteController {
   private async toggleLayer(key: "rain" | "fog" | "reports"): Promise<void> {
     if (!this.map) await this.ensureMap();
     if (!this.map) return;
-    const next = !this.map.layers[key];
-    await this.map.setLayers({ [key]: next });
-    document.getElementById(key === "rain" ? "togRain" : key === "fog" ? "togFog" : "togReports")?.classList.toggle("on", next);
+    const wanted = !this.map.layers[key];
+    const layers = await this.map.setLayers({ [key]: wanted });
+    const actual = layers[key];
+    document.getElementById(key === "rain" ? "togRain" : key === "fog" ? "togFog" : "togReports")?.classList.toggle("on", actual);
+    if (key === "rain" && wanted && !actual) this.hooks.toast(t("rainUnavailable"));
   }
 
   private readDepartureInputs(): void {

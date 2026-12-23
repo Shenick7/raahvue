@@ -27,17 +27,19 @@ export const DEFAULT_DEPARTURES: DepartureHour[] = [
 
 export function compareDepartures(intel: RouteIntel, times: DepartureHour[], now = Date.now()): DeparturePlan[] {
   const plans = times.map((time) => scoreDeparture(intel, time, now));
-  if (!plannable(intel) || plans.some(p => p.worstVisM == null)) return plans;
-  let bestIdx = 0;
+  if (!plannable(intel)) return plans;
+  let bestIdx = -1;
   let bestScore = -Infinity;
   plans.forEach((p, i) => {
-    const vis = p.worstVisM ?? 0;
+    if (p.worstVisM == null) return;
+    const vis = p.worstVisM;
     const score = vis - (p.fogRisk ?? 0) * 8 - (p.rainChance ?? 0) * 4;
     if (score > bestScore) {
       bestScore = score;
       bestIdx = i;
     }
   });
+  if (bestIdx < 0) return plans;
   return plans.map((p, i) => ({ ...p, best: i === bestIdx }));
 }
 
@@ -45,11 +47,12 @@ export function compareDepartures(intel: RouteIntel, times: DepartureHour[], now
  * A departure plan needs a real routed duration/distance to place each
  * segment in time. A fallback corridor (or a null/NaN router value) has
  * neither, so planning must refuse rather than invent a drive time.
+ * Cached hourly samples are enough even when the live weather fetch failed.
  */
 function plannable(intel: RouteIntel): boolean {
   return (
-    !intel.weatherOffline &&
     !intel.fallback &&
+    intel.segments.some((seg) => seg.hours.length > 0) &&
     typeof intel.durationMin === "number" &&
     Number.isFinite(intel.durationMin) &&
     intel.durationMin > 0 &&
@@ -90,18 +93,17 @@ function scoreDeparture(intel: RouteIntel, time: DepartureHour, now: number): De
     };
   });
   const visValues = segments.map((s) => s.visibilityM).filter((v): v is number => v != null);
-  const worstVisM = visValues.length && segments.every(s => s.visibilityM != null && s.precip != null) ? Math.min(...visValues) : null;
+  const complete = visValues.length > 0 && segments.every((s) => s.visibilityM != null && s.precip != null);
+  const worstVisM = complete ? Math.min(...visValues) : null;
   const fogHits = segments.filter((s) => s.fogRiskHit).length;
-  const fogRisk = Math.round((fogHits / Math.max(1, segments.length)) * 100);
   const rainHits = segments.filter((s) => s.precip != null && s.precip > 0.1).length;
-  const rainChance = Math.round((rainHits / Math.max(1, segments.length)) * 100);
   return {
     label,
     hour: time.hour,
     minute: time.minute,
     worstVisM,
-    fogRisk,
-    rainChance,
+    fogRisk: complete ? Math.round((fogHits / Math.max(1, segments.length)) * 100) : null,
+    rainChance: complete ? Math.round((rainHits / Math.max(1, segments.length)) * 100) : null,
     best: false,
     segments: segments.map(({ km, visibilityM, foggy }) => ({ km, visibilityM, foggy })),
   };

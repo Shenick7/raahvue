@@ -11,7 +11,7 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 - Tail-light / brake-light pair tracking and oncoming high-beam lock, even when the ML model is offline
 - Automotive AR corner brackets with class labels and green / amber / red proximity
 - Image contrast status and optional GPS or simulated speed
-- Opt-in Route Visibility Ahead hourly forecast from Open-Meteo, with a simulated demo countdown that needs no GPS
+- Opt-in Route Visibility Ahead hourly forecast from Open-Meteo; demo scenes show a simulated unavailable route reading, not a live countdown
 - Toggleable hands-free voice alerts for forecast visibility changes, with rate limiting; alerts are forecasts from hourly weather data, not measurements of the road right now
 - Optional fixed framing guides without lane detection
 - Phone bottom thumb dock and glanceable telemetry, plus a desktop side rail
