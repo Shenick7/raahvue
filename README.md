@@ -15,7 +15,7 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 - Toggleable hands-free voice co-pilot with rate-limited alerts
 - Optional fixed framing guides without lane detection
 - Phone bottom thumb dock and glanceable telemetry, plus a desktop side intelligence rail
-- Branding: RaahVue — A Shenick Product
+- Branding: RaahVue — A Shenick Jain Product
 - Four views: Cockpit, Route & Map, Planner, and Community Reports
 - Route intelligence for Indian highway presets, fog prediction, live weather map, and departure comparison
 - Dashcam recording with burned-in time, speed, image status, and RAAHVUE overlay

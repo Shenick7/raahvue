@@ -1,7 +1,7 @@
 {
-  "name": "RaahVue — A Shenick Product",
+  "name": "RaahVue — A Shenick Jain Product",
   "short_name": "RaahVue",
-  "description": "RaahVue — A Shenick Product. On-device camera filters and route weather.",
+  "description": "RaahVue — A Shenick Jain Product. On-device camera filters and route weather.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

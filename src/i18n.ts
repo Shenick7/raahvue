@@ -1,7 +1,7 @@
 type Dict = Record<string, string>;
 
 const EN: Dict = {
-  brand: "RaahVue — A Shenick Product",
+  brand: "RaahVue — A Shenick Jain Product",
   cockpit: "Cockpit",
   route: "Route & Map",
   routeTab: "Route",
