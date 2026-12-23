@@ -146,7 +146,7 @@ button { cursor: pointer; }
   display: grid;
   place-items: center;
   padding: calc(var(--safe-t) + 18px) 18px calc(var(--safe-b) + 18px);
-  background: rgba(0, 0, 0, 0.96);
+  background: #000;
 }
 .safety-gate.hidden { display: none; }
 .safety-gate-card {
@@ -313,6 +313,30 @@ body.gate-open { overflow: hidden; }
 body.gate-open .chrome,
 body.gate-open .pill-tabs,
 body.gate-open .ios-guide { display: none; }
+body.guide-open #landing,
+body.guide-open .suite {
+  padding-top: calc(var(--safe-t) + var(--chrome-h, 56px) + 78px);
+}
+body.info-only .stage,
+body.info-only .dock,
+body.info-only .telemetry,
+body.info-only .hud-stack,
+body.info-only .views-chip,
+body.info-only .cam-tools,
+body.info-only .rail,
+body.info-only .compare-ui,
+body.info-only .rec-pill { display: none !important; }
+body.info-only .app {
+  display: block;
+  background: #05080c;
+}
+body.info-only .sheet.about {
+  left: 12px;
+  right: 12px;
+  width: auto;
+  transform: none;
+}
+body.info-only .pill-tabs { z-index: 40; }
 body.cockpit-live .chrome,
 body.cockpit-live .pill-tabs,
 body.cockpit-live .ios-guide { display: none; }
@@ -766,10 +790,12 @@ body.cockpit-live .sheet {
   #landing { padding-top: calc(var(--chrome-h, 56px) + 4px); padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
   .brand { margin-bottom: 6px; }
   .eyebrow { margin-bottom: 2px; }
-  .brand h1 { font-size: 40px; }
+  .brand h1 { font-size: 32px; }
   .product-badge { margin-top: 4px; }
-  .tagline { margin-top: 4px; }
-  .safety { margin: 8px auto; padding: 8px 12px; }
+  .tagline { margin-top: 4px; font-size: 13px; }
+  .safety { margin: 6px auto; padding: 8px 12px; }
+  .cta-row { gap: 8px; }
+  .cta-row .btn { min-height: 40px; padding: 8px 14px; }
   .eyes { margin-top: 10px; }
   .eyes h2 { font-size: 16px; }
   .eyes-grid { grid-template-columns: 1fr 1fr; }
@@ -814,6 +840,12 @@ body.cockpit-live .sheet {
   .demo-grid { grid-template-columns: repeat(4, 1fr); }
   .demo-card canvas { height: 128px; }
   .sheet { left: auto; width: min(420px, calc(100vw - 380px)); right: 360px; }
+  body.info-only .sheet.about {
+    left: 50%;
+    right: auto;
+    width: min(440px, calc(100vw - 32px));
+    transform: translateX(-50%);
+  }
   .app {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 348px;
