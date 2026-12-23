@@ -637,7 +637,17 @@ body.cockpit-live .views-chip { display: inline-flex; }
 .sheet label span.v { color: var(--cyan); font-variant-numeric: tabular-nums; }
 .sheet input[type="range"] { grid-column: 1 / 3; width: 100%; accent-color: var(--cyan); }
 .drawer-note, .fine { color: var(--mut); font-size: 12px; }
-.credit { color: #ffd27a; }
+.about .credit {
+  margin: 14px 0 0;
+  color: var(--mut);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+.about .credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 #hist {
   width: 100%;
   height: 64px;
@@ -647,6 +657,7 @@ body.cockpit-live .views-chip { display: inline-flex; }
   border-radius: 8px;
 }
 .about p { color: #d5e2ea; }
+.about p.credit { color: var(--mut); }
 .demo-grid.compact .demo-card canvas { height: 84px; }
 
 .rec-pill {
