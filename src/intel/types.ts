@@ -23,9 +23,7 @@ export interface Track extends Detection {
 
 export interface VisibilityReading {
   condition: ConditionId;
-  visibilityM: number;
   visibilityLabel: string;
-  safeSpeedKmh: number;
   haze: number;
   luma: number;
 }
@@ -35,7 +33,6 @@ export interface CopilotSnapshot {
   visibility: VisibilityReading;
   speedKmh: number | null;
   speedSource: "gps" | "demo" | "none";
-  overspeed: boolean;
   aiStatus: AiStatus;
   alerts: string[];
 }

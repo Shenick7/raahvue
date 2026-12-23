@@ -26,7 +26,7 @@ export function drawOverlay(
   ctx.clearRect(0, 0, rect.width, rect.height);
 
   const box = contentBox(video, rect);
-  if (opts.lanes || opts.hud) drawLanes(ctx, box, opts.hud);
+  if (opts.lanes) drawLanes(ctx, box, opts.hud);
   if (!opts.hazards) return;
   for (const tr of tracks) drawBracket(ctx, box, tr, opts.hud, rect.width, rect.height);
 }

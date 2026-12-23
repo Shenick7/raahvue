@@ -1,3 +1,4 @@
+import { contrastWindow } from "./contrast";
 import type { SceneStats, TuneParams } from "../types";
 import { emptyStats, sourceSize, type FramePipeline, type PipelineMetrics } from "./pipeline";
 
@@ -17,18 +18,18 @@ export class BasicPipeline implements FramePipeline {
   private frameNo = 0;
   private W = 0;
   private H = 0;
-  private readonly filterOk: boolean;
+  private lut = new Uint8ClampedArray(256);
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("This browser cannot draw the camera picture.");
     this.ctx = ctx;
     const sc = document.createElement("canvas");
     sc.width = STATS_W;
     sc.height = STATS_H;
     this.statsCtx = sc.getContext("2d", { willReadFrequently: true });
-    this.filterOk = typeof ctx.filter === "string";
+
   }
 
   metrics(): PipelineMetrics {
@@ -47,7 +48,7 @@ export class BasicPipeline implements FramePipeline {
     const size = sourceSize(source);
     if (!size) return false;
     const mobile = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-    const maxDim = mobile ? 960 : 1280;
+    const maxDim = (mobile ? 720 : 960) * params.scale;
     const s = Math.min(1, maxDim / Math.max(size[0], size[1]));
     const w = Math.max(8, Math.round(size[0] * s));
     const h = Math.max(8, Math.round(size[1] * s));
@@ -59,26 +60,31 @@ export class BasicPipeline implements FramePipeline {
     }
     const img = source as CanvasImageSource;
     const ctx = this.ctx;
-    ctx.filter = "none";
+
     ctx.drawImage(img, 0, 0, w, h);
     if (this.frameNo % 6 === 0) this.readStats(img);
     this.frameNo++;
-    if (off || !this.filterOk) return true;
-
-    const haze = this.stats.haze;
-    const contrast = 1 + Math.min(0.9, 0.25 + haze * 0.7 * params.cgain);
-    const bright = 1 + Math.max(-0.1, (0.45 - this.stats.luma) * 0.6) * params.expo;
-    const sat = 1 + haze * 0.35;
-    ctx.save();
-    if (compare) {
-      ctx.beginPath();
-      ctx.rect(Math.round(w * split), 0, w, h);
-      ctx.clip();
+    if (off) return true;
+    const [center, stretch] = contrastWindow(this.stats.hist);
+    const strength = params.dehaze;
+    const gain = 1 + (stretch - 1) * strength + params.contrast * 0.52;
+    const pivot = center + (0.48 - center) * Math.min(1, stretch - 1) * strength;
+    for (let i = 0; i < 256; i++) {
+      const x = i / 255;
+      const y = (x - center) * gain + pivot;
+      const lift = params.shadow * 0.13 * (1 - x) ** 2;
+      const glare = params.glare * 0.16 * x ** 4;
+      this.lut[i] = 255 * (0.12 * x + 0.88 * clamp(y + lift - glare, 0, 1));
     }
-    ctx.filter = `contrast(${contrast.toFixed(2)}) brightness(${bright.toFixed(2)}) saturate(${sat.toFixed(2)})`;
-    ctx.drawImage(img, 0, 0, w, h);
-    ctx.restore();
-    ctx.filter = "none";
+    const left = compare ? Math.min(w - 1, Math.round(w * split)) : 0;
+    const image = ctx.getImageData(left, 0, w - left, h);
+    const pixels = image.data;
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = this.lut[pixels[i]];
+      pixels[i + 1] = this.lut[pixels[i + 1]] * (1 - 0.16 * params.warmth);
+      pixels[i + 2] = this.lut[pixels[i + 2]] * (1 - 0.55 * params.warmth);
+    }
+    ctx.putImageData(image, left, 0);
     if (compare) {
       ctx.fillStyle = "rgba(255,255,255,0.9)";
       ctx.fillRect(Math.round(w * split) - 1, 0, 2, h);
@@ -124,7 +130,6 @@ export class BasicPipeline implements FramePipeline {
       haze,
       luma: lumaS,
       highlight,
-      visibilityM: Math.round(35 + (780 - 35) * (1 - haze)),
       hist,
     };
   }

@@ -24,6 +24,9 @@ export class SuiteController {
   private hooks: SuiteHooks;
   private departures: DepartureHour[] = DEFAULT_DEPARTURES.map((d) => ({ ...d }));
   private loading = false;
+  private forecastId = 0;
+  private failed = false;
+  private lastMinute = -1;
   private lastSpokenKm: number | null = null;
   private lastFogLabel = "";
 
@@ -43,13 +46,25 @@ export class SuiteController {
     window.addEventListener("online", () => this.syncOnline());
     window.addEventListener("offline", () => this.syncOnline());
     window.setInterval(() => {
-      if (this.intel) {
-        this.intel = refreshRouteNow(this.intel);
+      const minute = Math.floor(Date.now() / 60000);
+      if (this.intel && minute !== this.lastMinute) {
+        this.lastMinute = minute;
+        const previous = this.intel;
+        this.intel = refreshRouteNow(previous);
+        if (previous.weatherOffline !== this.intel.weatherOffline || previous.segments.some((s,i) => s.visibilityM !== this.intel?.segments[i]?.visibilityM)) this.map?.drawRoute(this.intel);
+        this.paintFogCard();
+        if (this.view === "planner") this.paintPlanner();
         if (this.view === "route") this.paintRoute(this.intel);
       }
       this.tickReportExpiry();
     }, 1000);
-    if (this.intel) this.paintRoute(this.intel);
+    if (this.intel) {
+      this.paintRoute(this.intel);
+      const origin = document.getElementById("originInput") as HTMLInputElement;
+      const dest = document.getElementById("destInput") as HTMLInputElement;
+      origin.value = this.intel.origin.label;
+      dest.value = this.intel.destination.label;
+    }
     this.paintFogCard();
     this.setView("cockpit");
   }
@@ -78,10 +93,10 @@ export class SuiteController {
     }
     if (view === "route") {
       void this.ensureMap();
-      if (!this.intel && !this.loading) void this.runForecast("Ambur", "Bengaluru");
+      if (!this.intel && !this.loading && !this.failed) void this.runForecast("Ambur", "Bengaluru");
     }
     if (view === "planner") {
-      if (!this.intel && !this.loading) void this.runForecast("Ambur", "Bengaluru").then(() => this.paintPlanner());
+      if (!this.intel && !this.loading && !this.failed) void this.runForecast("Ambur", "Bengaluru").then(() => this.paintPlanner());
       else this.paintPlanner();
     }
     if (view === "reports") this.renderReports();
@@ -189,8 +204,7 @@ export class SuiteController {
   private bindPlanner(): void {
     document.getElementById("btnPlan")?.addEventListener("click", () => {
       this.readDepartureInputs();
-      if (!this.intel) void this.runForecast("Ambur", "Bengaluru").then(() => this.paintPlanner());
-      else this.paintPlanner();
+      this.paintPlanner();
     });
   }
 
@@ -203,42 +217,43 @@ export class SuiteController {
   }
 
   private async runForecast(origin: string, dest: string, originFix?: LatLon): Promise<void> {
+    const id = ++this.forecastId;
     this.loading = true;
+    this.failed = false;
+    this.intel = null;
+    this.map?.clearRoute();
+    for (const key of ["segmentList", "nextClear", "cockpitNextClear"]) document.getElementById(key)?.replaceChildren();
+    this.paintPlanner();
+    this.paintFogCard();
     const status = document.getElementById("routeStatus");
     if (status) status.textContent = t("loadingRoute");
     try {
-      this.intel = await buildRouteIntel(origin, dest, originFix);
-      this.paintRoute(this.intel);
-      this.paintPlanner();
+      const result = await buildRouteIntel(origin, dest, originFix, () => id === this.forecastId);
+      if (id !== this.forecastId) return;
+      this.intel = result;
+      this.paintRoute(result);
       this.paintFogCard();
-      this.announceRoute(this.intel);
-      await this.ensureMap();
-      this.map?.drawRoute(this.intel);
-      this.map?.drawReports(loadReports());
-      if (this.intel.weatherOffline && status) status.textContent = t("weatherOffline");
+      if (!result.weatherOffline && !result.fallback) this.announceRoute(result);
+      this.map?.drawRoute(result);
     } catch (err) {
-      const cached = loadRouteCache();
-      if (cached) {
-        this.intel = cached;
-        this.paintRoute(cached);
-        this.paintPlanner();
-        await this.ensureMap();
-        this.map?.drawRoute(cached);
-        if (status) status.textContent = t("offline");
-      } else if (status) {
-        status.textContent = err instanceof Error ? err.message : String(err);
-      }
+      if (id !== this.forecastId) return;
+      this.failed = true;
+      if (status) status.textContent = err instanceof Error ? err.message : String(err);
     } finally {
-      this.loading = false;
+      if (id === this.forecastId) {
+        this.loading = false;
+        this.paintPlanner();
+      }
     }
   }
 
   private paintRoute(intel: RouteIntel): void {
     const status = document.getElementById("routeStatus");
-    if (status && !intel.weatherOffline) {
-      status.textContent = `${intel.origin.label} → ${intel.destination.label} · ${intel.distanceKm.toFixed(0)} km · ${Math.round(intel.durationMin)} min${intel.fallback ? " · " + t("routeFallback") : ""}`;
+    if (status) {
+      status.textContent = `${intel.origin.label} → ${intel.destination.label} · ${intel.weatherOffline ? "Offline · " : ""}${new Date(intel.fetchedAt).toLocaleTimeString()} · ${intel.distanceKm.toFixed(0)} km · ${Math.round(intel.durationMin)} min${intel.fallback ? " · " + t("routeFallback") : ""}`;
     }
     const next = document.getElementById("nextClear");
+    if (intel.weatherOffline || intel.fallback) intel.nextClearLabel = "Unavailable";
     if (next) next.textContent = `${t("nextClear")}: ${intel.nextClearLabel}`;
     const list = document.getElementById("segmentList");
     if (list) {
@@ -251,17 +266,19 @@ export class SuiteController {
         .join("");
     }
     const cockpitNext = document.getElementById("cockpitNextClear");
-    if (cockpitNext) cockpitNext.textContent = intel.nextClearLabel;
+    if (cockpitNext) cockpitNext.textContent = "";
   }
 
   private paintFogCard(): void {
-    const pred = predictFog(this.intel, this.hooks.isDemo());
+    const demo = this.view === "cockpit" && this.hooks.isDemo();
+    const pred = predictFog(this.intel, demo);
     document.querySelectorAll("[data-fog-card]").forEach((el) => {
-      el.textContent = pred.label;
+      const cockpit = el.closest("#app") != null;
+      el.textContent = cockpit && !demo ? "" : pred.label;
     });
     if (pred.label !== this.lastFogLabel) {
       this.lastFogLabel = pred.label;
-      if (pred.kind === "deteriorate" && this.hooks.voice.enabled) this.hooks.voice.speak(fogSoonPhrase());
+      if (this.view === "route" && !demo && pred.kind === "deteriorate" && this.hooks.voice.enabled) this.hooks.voice.speak(fogSoonPhrase());
     }
   }
 
@@ -269,15 +286,14 @@ export class SuiteController {
     const host = document.getElementById("plannerCards");
     if (!host) return;
     if (!this.intel) {
-      host.innerHTML = `<p class="fine">${t("loadingRoute")}</p>`;
-      return;
-    }
-    if (this.intel.weatherOffline) {
-      // Without forecast data every departure looks "0% fog", which would wrongly pick a best time.
-      host.innerHTML = `<p class="fine">${t("plannerNoData")}</p>`;
+      host.textContent = this.loading ? t("loadingRoute") : "Choose a route and retry the forecast.";
       return;
     }
     const plans = compareDepartures(this.intel, this.departures);
+    if (this.intel.weatherOffline || this.intel.fallback || plans.some(p => p.worstVisM == null)) {
+      host.textContent = t("plannerNoData");
+      return;
+    }
     host.innerHTML = plans
       .map(
         (p) => `<article class="plan-card${p.best ? " best" : ""}" data-testid="plan-${p.hour}">
@@ -289,6 +305,10 @@ export class SuiteController {
         </article>`,
       )
       .join("");
+    const summary = document.createElement("p");
+    summary.className = "fine";
+    summary.textContent = this.intel.origin.label + " → " + this.intel.destination.label + " · " + this.intel.timezone + " · month-day";
+    host.prepend(summary);
   }
 
   private tickReportExpiry(): void {
@@ -385,7 +405,12 @@ export class SuiteController {
     if (!host) return;
     if (!this.map) {
       // Leaflet (~150 kB) loads only when a map is actually needed.
-      const { WeatherMap } = await import("./map");
+      const module = await import("./map").catch(() => null);
+      if (!module) {
+        host.textContent = t("mapOffline");
+        return;
+      }
+      const { WeatherMap } = module;
       if (!this.map) this.map = new WeatherMap(host);
     }
     await this.map.mount();

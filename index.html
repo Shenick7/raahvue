@@ -9,22 +9,22 @@
     <meta name="theme-color" content="#000000" />
     <meta
       name="description"
-      content="RaahVue — A Shenick Jain Product. Phone-first fog and night co-pilot: clearer camera view, hazard brackets, visibility estimate, route fog forecast and voice alerts. Camera video stays on this device."
+      content="RaahVue — A Shenick Product. Compare camera filters and plan with route weather. Filters cannot reveal objects hidden by fog."
     />
     <link rel="canonical" href="https://raahvue.vercel.app/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="RaahVue" />
     <meta property="og:url" content="https://raahvue.vercel.app/" />
-    <meta property="og:title" content="RaahVue — A Shenick Jain Product" />
-    <meta property="og:description" content="Phone-first fog and night co-pilot: clearer camera view, hazard alerts, visibility estimate and route fog forecast. Camera video stays on your device." />
+    <meta property="og:title" content="RaahVue — A Shenick Product" />
+    <meta property="og:description" content="Compare camera filters and plan with route weather. Filters cannot reveal objects hidden by fog." />
     <meta property="og:image" content="https://raahvue.vercel.app/og.jpg" />
-    <meta property="og:image:alt" content="RaahVue — A Shenick Jain Product" />
+    <meta property="og:image:alt" content="RaahVue — A Shenick Product" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="RaahVue — A Shenick Jain Product" />
-    <meta name="twitter:description" content="Phone-first fog and night co-pilot with route fog forecast and voice alerts." />
+    <meta name="twitter:title" content="RaahVue — A Shenick Product" />
+    <meta name="twitter:description" content="Compare camera filters and plan with route weather. Filters cannot reveal objects hidden by fog." />
     <meta name="twitter:image" content="https://raahvue.vercel.app/og.jpg" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -33,7 +33,7 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>RaahVue — A Shenick Jain Product</title>
+    <title>RaahVue — A Shenick Product</title>
   </head>
   <body data-view="cockpit">
     <video id="vid" playsinline muted autoplay></video>
@@ -63,10 +63,10 @@
     <section id="landing" data-testid="landing">
       <div class="landing-fog" aria-hidden="true"></div>
       <header class="brand">
-        <p class="eyebrow" data-i18n="eyebrow">On-device co-pilot · 100% private</p>
+        <p class="eyebrow" data-i18n="eyebrow">On-device camera processing</p>
         <h1>RaahVue</h1>
-        <p class="product-badge" data-testid="product-badge">A Shenick Jain Product</p>
-        <p class="tagline" data-i18n="tagline">Phone-first fog and night intelligence for a dashboard mount. Vision, hazards, visibility, and voice stay on this device.</p>
+        <p class="product-badge" data-testid="product-badge">A Shenick Product</p>
+        <p class="tagline" data-i18n="tagline">Improve contrast in details your camera can still see. Dense fog can hide objects completely. Tap Compare to check the original.</p>
       </header>
 
       <aside class="safety" data-testid="safety">
@@ -84,14 +84,14 @@
 
       <div class="demo-block">
         <div class="demo-head">
-          <h2 data-i18n="demosTitle">Instant intelligence demos</h2>
-          <p data-i18n="demosHint">No camera permission. Same pipeline as live video.</p>
+          <h2 data-i18n="demosTitle">Simulated scenes</h2>
+          <p data-i18n="demosHint">Synthetic scenes with simulated speed and weather. No camera access.</p>
         </div>
         <div class="demo-grid" id="demoGrid"></div>
       </div>
 
       <footer class="land-foot">
-        <span data-i18n="offlineHint">Works offline after first load</span>
+        <span data-i18n="offlineHint">Demos work after caching. Live weather and maps need internet.</span>
         <button class="linkish" id="btnAboutLand" data-testid="about-land" data-i18n="aboutLand">About &amp; license</button>
       </footer>
     </section>
@@ -106,27 +106,25 @@
         <div class="wipe" id="wipe" data-testid="compare-handle">
           <span class="pill raw" data-i18n="raw">RAW</span>
           <span class="knob"></span>
-          <span class="pill enh" data-i18n="enhanced">AI ENHANCED</span>
+          <span class="pill enh" data-i18n="enhanced">FILTER</span>
         </div>
       </div>
 
       <div class="telemetry" id="telemetry" data-testid="telemetry">
         <div class="tele-main">
-          <span class="cond" id="condLabel" data-testid="condition">DENSE FOG</span>
-          <span class="vis" id="visLabel" data-testid="visibility">~40m</span>
+          <span class="cond" id="condLabel" data-testid="condition">Waiting</span>
+          <span class="vis" id="visLabel" data-testid="visibility">—</span>
         </div>
-        <div class="tele-speed" id="speedPill" data-testid="speed">
+        <button type="button" aria-label="Toggle GPS speed" class="tele-speed" id="speedPill" data-testid="speed">
           <span id="speedNow">--</span>
-          <span class="sep">/</span>
-          <span id="speedSafe" title="Suggested max speed (estimate)">--</span>
           <span class="unit">km/h</span>
-        </div>
+        </button>
         <span class="ai-dot" id="aiDot" data-testid="ai-status" title="AI status" role="img" aria-label="AI status"></span>
       </div>
 
       <div class="hud-stack" id="hudStack">
         <button class="route-pill hidden" id="routePill" data-testid="route-forecast" type="button">Clear (~1km+) in 8.4 km</button>
-        <p class="fog-mini hidden" id="cockpitFog" data-fog-card data-testid="cockpit-fog">No fog forecast yet. Open Route to load one.</p>
+        <p class="fog-mini hidden" id="cockpitFog" data-fog-card data-testid="cockpit-fog">Open Route for a forecast.</p>
         <p class="next-mini hidden" id="cockpitNextClear" data-testid="cockpit-next-clear"></p>
         <div class="alert-banner hidden" id="alertBanner" data-testid="alert-banner" role="alert"></div>
       </div>
@@ -164,7 +162,7 @@
         <div class="more-grid">
           <button class="sheet-btn" id="btnScenes" data-testid="scenes" data-i18n="scenes">Demo scenes</button>
           <button class="sheet-btn" id="btnFileApp" data-testid="load-file-app" data-i18n="photoVideo">Photo or video</button>
-          <button class="sheet-btn on" id="btnLanes" data-testid="lanes" data-i18n="lanes">Lane guide</button>
+          <button class="sheet-btn on" id="btnLanes" data-testid="lanes" data-i18n="lanes">Fixed guide lines</button>
           <button class="sheet-btn" id="btnRoute" data-testid="route-toggle" data-i18n="routeAhead">Route ahead</button>
           <button class="sheet-btn" id="btnSnap" data-testid="snapshot" data-i18n="capture">Capture</button>
           <button class="sheet-btn" id="btnSide" data-testid="side-by-side" data-i18n="sideBySide">A/B export</button>
@@ -193,19 +191,19 @@
 
       <aside class="rail" id="rail" data-testid="desktop-rail">
         <div class="rail-brand">
-          <strong>RaahVue — A Shenick Jain Product</strong>
+          <strong>RaahVue — A Shenick Product</strong>
         </div>
         <section class="rail-card">
-          <h2 data-i18n="liveVisibility">Live visibility</h2>
-          <p class="rail-cond" id="railCond">DENSE FOG</p>
-          <p class="rail-vis" id="railVis">~40m</p>
-          <p class="rail-speed" id="railSpeed">-- / -- km/h</p>
-          <p class="rail-safe" id="railSafe">Suggested max --</p>
+          <h2 data-i18n="liveVisibility">Image status</h2>
+          <p class="rail-cond" id="railCond">Waiting</p>
+          <p class="rail-vis" id="railVis">—</p>
+          <p class="rail-speed" id="railSpeed">-- km/h</p>
+          <p class="rail-safe" id="railSafe">Camera estimates only</p>
         </section>
         <section class="rail-card">
           <h2 data-i18n="routeAhead">Route ahead</h2>
           <p id="railRoute" data-testid="rail-route" data-i18n="demoRouteIdle">Demo countdown starts with a scene</p>
-          <p class="fine" data-fog-card data-testid="rail-fog">No fog forecast yet. Open Route to load one.</p>
+          <p class="fine" data-fog-card data-testid="rail-fog">Open Route for a forecast.</p>
           <button class="sheet-btn" id="btnRouteDesk" data-testid="route-toggle-desk" data-i18n="routeAhead">Route ahead</button>
         </section>
         <section class="rail-card">
@@ -246,11 +244,11 @@
           <h2 data-i18n="aboutTitle">About RaahVue</h2>
           <button class="linkish" id="btnCloseAbout" data-i18n="close">Close</button>
         </div>
-        <p class="brand-line" data-testid="about-brand">RaahVue — A Shenick Jain Product</p>
-        <p data-i18n="aboutBody">RaahVue is a phone-first, on-device fog and night co-pilot. Camera frames, detections, and voice stay on this phone or computer.</p>
+        <p class="brand-line" data-testid="about-brand">RaahVue — A Shenick Product</p>
+        <p data-i18n="aboutBody">Compare the original camera image with an adjustable contrast filter. Fixed guide lines do not track lanes. Object labels are experimental and may miss or misidentify objects.</p>
         <p data-i18n="aboutSafety">Use it as a passenger or on a dashboard mount. It enhances visible light only and does not replace fog lights, low speed, or a safe following distance.</p>
-        <p class="fine" data-i18n="aboutModel">Object detection loads in the background. If the model is unavailable, the tail-light and glare tracker keeps running.</p>
-        <p class="fine" id="routeDisclaimer" data-testid="route-disclaimer" data-i18n="routeDisclaimer">Route Visibility Ahead is optional. It is a regional weather-grid estimate at about 5–15 km resolution, not a camera measurement. Camera video stays 100% on-device. Only coarse coordinates are sent to Open-Meteo when you enable Route ahead. GPS starts only if you enable Route ahead or tap the speed readout.</p>
+        <p class="fine" data-i18n="aboutModel">Turn on Hazard to load the object model. Without it, only light patterns are marked.</p>
+        <p class="fine" id="routeDisclaimer" data-testid="route-disclaimer" data-i18n="routeDisclaimer">Camera video stays on this device. Route searches send place names and route points to Open-Meteo and endpoints to OSRM, including GPS coordinates if selected. Map providers receive tile requests. The last forecast is stored locally. Route ahead uses rounded GPS coordinates.</p>
         <p class="fine" data-i18n="weatherCredit">Weather data by Open-Meteo.com · Radar by RainViewer · Routing by OSRM · Map © OpenStreetMap</p>
         <p class="credit" data-testid="fog-vision-credit">Inspired by <a href="https://github.com/nsisodiya/fog-vision" target="_blank" rel="noopener noreferrer">Fog Vision</a> by Narendra Sisodiya</p>
       </aside>
@@ -267,10 +265,11 @@
         <button type="button" class="btn primary" id="btnForecast" data-testid="forecast-route" data-i18n="forecastRoute">Forecast route</button>
         <button type="button" class="btn ghost" id="btnGpsOrigin" data-testid="gps-origin" data-i18n="useGps">Use my GPS</button>
       </form>
+      <p class="fine">Route searches share endpoints with OSRM and route points with Open-Meteo. Use my GPS includes your location.</p>
       <div class="preset-row" id="routePresets" data-testid="route-presets"></div>
       <article class="fog-card" data-testid="fog-card">
         <h3 data-i18n="fogCard">Fog prediction</h3>
-        <p data-fog-card>No fog forecast yet. Open Route to load one.</p>
+        <p data-fog-card>Open Route for a forecast.</p>
         <p id="nextClear" data-testid="next-clear">Next clear visibility: —</p>
       </article>
       <div class="map-tools">
@@ -302,7 +301,7 @@
     <section class="suite hidden" id="view-reports" data-testid="view-reports">
       <div class="suite-head">
         <h2 data-i18n="reports">Reports</h2>
-        <p class="fine" data-i18n="reportsLocal">Reports on this build are saved on this device. Sample reports are labeled Sample.</p>
+        <p class="fine" data-i18n="reportsLocal">Personal road notes stay on this device. Other users cannot see them.</p>
       </div>
       <form class="report-form" id="reportForm" data-testid="report-form">
         <input id="reportPlace" aria-label="Highway or place" data-testid="report-place" data-i18n-placeholder="place" placeholder="Highway or place" maxlength="80" required />
@@ -321,7 +320,7 @@
         <input id="reportLat" type="hidden" />
         <input id="reportLon" type="hidden" />
         <button type="button" class="btn ghost" id="btnReportGps" data-testid="report-gps" data-i18n="useGps">Use my GPS</button>
-        <button type="submit" class="btn primary" data-testid="submit-report" data-i18n="submitReport">Submit report</button>
+        <button type="submit" class="btn primary" data-testid="submit-report" data-i18n="submitReport">Save note</button>
       </form>
       <div class="report-list" id="reportList" data-testid="report-list"></div>
     </section>
@@ -362,9 +361,9 @@
 
     <div class="safety-gate hidden" id="safetyGate" data-testid="safety-gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle" aria-hidden="true">
       <div class="safety-gate-card">
-        <p class="gate-brand">RaahVue — A Shenick Jain Product</p>
+        <p class="gate-brand">RaahVue — A Shenick Product</p>
         <h2 id="gateTitle" data-i18n="gateTitle">Safety Disclaimer</h2>
-        <p data-i18n="gateBody">RaahVue is a driving-aid and route-planning tool. Never hold or stare at your phone while driving. Use Route and Departure Planner before leaving, pair Bluetooth for hands-free voice alerts, or let a passenger operate the screen. Camera enhancement does not replace human vision or safe speed in fog.</p>
+        <p data-i18n="gateBody">RaahVue is a driving-aid and route-planning tool. Never hold or stare at your phone while driving. Use Route and Departure Planner before leaving, pair Bluetooth for hands-free voice alerts, or let a passenger operate the screen. Camera estimates can be wrong. Never use them to judge safe speed or stopping distance.</p>
         <button type="button" class="btn primary" id="btnSafetyAck" data-testid="safety-ack" data-i18n="gateAck">I Understand — Open RaahVue</button>
       </div>
     </div>

@@ -57,7 +57,7 @@ export const ROUTE_PRESETS: { id: string; origin: string; destination: string }[
   { id: "blr-mysuru", origin: "Bengaluru", destination: "Mysuru" },
 ];
 
-const CACHE_KEY = "clearlane.routeIntel.v2";
+const CACHE_KEY = "raahvue.routeIntel.v3";
 
 const KNOWN: Record<string, LatLon> = {
   ambur: { lat: 12.79163, lon: 78.71644, label: "Ambur, Tamil Nadu" },
@@ -100,7 +100,7 @@ export async function geocodePlace(name: string): Promise<LatLon> {
   }
 }
 
-export async function buildRouteIntel(originName: string, destName: string, originFix?: LatLon): Promise<RouteIntel> {
+export async function buildRouteIntel(originName: string, destName: string, originFix?: LatLon, isCurrent = () => true): Promise<RouteIntel> {
   const origin = originFix ?? (await geocodePlace(originName));
   const destination = await geocodePlace(destName);
   const routed = await fetchRoad(origin, destination);
@@ -143,15 +143,16 @@ export async function buildRouteIntel(originName: string, destName: string, orig
     timezone,
     fetchedAt: Date.now(),
   });
-  if (!weatherOffline) saveRouteCache(intel);
+  if (isCurrent() && !intel.weatherOffline) saveRouteCache(intel);
   return intel;
 }
 
 export function loadRouteCache(): RouteIntel | null {
   try {
-    const raw = localStorage.getItem(CACHE_KEY) ?? localStorage.getItem("clearlane.routeIntel.v1");
+    const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as RouteIntel;
+    if (!fresh(parsed, Date.now())) return null;
     return refreshRouteNow({
       ...parsed,
       weatherOffline: !!parsed.weatherOffline,
@@ -163,10 +164,15 @@ export function loadRouteCache(): RouteIntel | null {
   }
 }
 
+function fresh(intel: RouteIntel, now: number): boolean {
+  const age = now - intel.fetchedAt;
+  return age >= 0 && age < 3600000;
+}
+
 export function refreshRouteNow(intel: RouteIntel, now = Date.now()): RouteIntel {
   const segments = intel.segments.map((seg) => {
     const sample = currentHourSample(seg.hours, intel.utcOffsetSeconds, now);
-    if (!sample) return seg;
+    if (!sample || !fresh(intel, now)) return { ...emptySegment(seg), hours: [] };
     return {
       ...seg,
       visibilityM: sample.visibilityM,
@@ -177,7 +183,7 @@ export function refreshRouteNow(intel: RouteIntel, now = Date.now()): RouteIntel
       dewC: sample.dewC,
     };
   });
-  const next = { ...intel, segments };
+  const next = { ...intel, segments, weatherOffline: intel.weatherOffline || segments.some(s => s.visibilityM == null) };
   next.nextClearKm = nextClearKm(segments);
   next.nextClearLabel = nextClearLabel(segments);
   return next;
@@ -202,11 +208,11 @@ export function routeHourKey(atMs: number, offsetSec: number): string {
 export function currentHourSample(hours: HourSample[], offsetSec: number, now = Date.now()): HourSample | null {
   if (!hours.length) return null;
   const key = routeHourKey(now, offsetSec);
-  return hours.find((h) => h.time.startsWith(key)) ?? nearestHour(hours, now, offsetSec);
+  return hours.find((h) => h.time.startsWith(key)) ?? null;
 }
 
 export function segmentAtHour(segment: SegmentForecast, hourIsoPrefix: string): HourSample | null {
-  return segment.hours.find((h) => h.time.startsWith(hourIsoPrefix)) ?? segment.hours[0] ?? null;
+  return segment.hours.find((h) => h.time.startsWith(hourIsoPrefix)) ?? null;
 }
 
 async function fetchRoad(
@@ -242,7 +248,7 @@ async function fetchHourly(
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}` +
     `&hourly=visibility,weather_code,precipitation,relative_humidity_2m,temperature_2m,dew_point_2m` +
-    `&forecast_days=2&timezone=auto`;
+    `&forecast_days=3&timezone=auto`;
   const json = await fetchJson<ForecastRow | ForecastRow[]>(url);
   const rows = Array.isArray(json) ? json : [json];
   const first = rows[0];
@@ -250,7 +256,8 @@ async function fetchHourly(
   const utcOffsetSeconds = typeof first.utc_offset_seconds === "number" ? first.utc_offset_seconds : browserOffsetSeconds();
   const timezone = first.timezone || "local";
   const segments = points.map((p, i) => {
-    const row = rows[i] ?? first;
+    const row = rows[i];
+    if (!row?.hourly?.time?.length) throw new Error("Incomplete forecast");
     const h = row.hourly ?? {};
     const hours: HourSample[] = (h.time ?? []).map((time, idx) => ({
       time,
@@ -290,7 +297,7 @@ function sampleRoute(geometry: [number, number][], distanceKm: number, count: nu
   return out;
 }
 
-function emptySegment(p: RoutePoint): SegmentForecast {
+function emptySegment(p: Pick<RoutePoint, "km" | "lat" | "lon">): SegmentForecast {
   return {
     km: p.km,
     lat: p.lat,
@@ -314,7 +321,7 @@ function nextClearKm(segments: SegmentForecast[]): number | null {
 }
 
 export function nextClearLabel(segments: SegmentForecast[]): string {
-  if (segments.every((s) => s.visibilityM == null)) return t("weatherOffline");
+  if (!segments.length || segments.some((s) => s.visibilityM == null)) return "Unavailable";
   const km = nextClearKm(segments);
   if (km === 0) return t("clearAhead");
   if (km == null) return t("fogAlong");
@@ -322,18 +329,6 @@ export function nextClearLabel(segments: SegmentForecast[]): string {
   return t("clearInKm", { km: shown });
 }
 
-function nearestHour(hours: HourSample[], now: number, offsetSec: number): HourSample {
-  let best = hours[0];
-  let bestDt = Infinity;
-  for (const h of hours) {
-    const dt = Math.abs(parseHourMs(h.time, offsetSec) - now);
-    if (dt < bestDt) {
-      best = h;
-      bestDt = dt;
-    }
-  }
-  return best;
-}
 
 function interpolate(a: LatLon, b: LatLon, n: number): [number, number][] {
   const out: [number, number][] = [];
@@ -355,7 +350,7 @@ function haversineKm(a: LatLon, b: LatLon): number {
 }
 
 function sameRoute(cached: RouteIntel, origin: LatLon, destination: LatLon): boolean {
-  const near = (a: number, b: number) => Math.abs(a - b) < 0.05;
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
   return near(cached.origin.lat, origin.lat) && near(cached.origin.lon, origin.lon) && near(cached.destination.lat, destination.lat) && near(cached.destination.lon, destination.lon);
 }
 
@@ -374,3 +369,4 @@ function browserOffsetSeconds(): number {
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
+

@@ -2,14 +2,11 @@ import { speechLang, t } from "../i18n";
 
 const HAZARD: Record<string, string> = {
   on: "Voice co-pilot on.",
-  overspeed: "Speed is above the safe limit for this visibility. Ease off.",
-  brake: "Brake lights close ahead.",
-  pedLeft: "Pedestrian detected on left.",
-  ped: "Pedestrian detected ahead.",
-  closing: "Vehicle closing ahead.",
-  glare: "Oncoming high beams. Hold your lane.",
-  dense: "Dense fog ahead, reduce speed.",
-  improving: "Visibility improving.",
+  brake: "Possible brake lights.",
+  pedLeft: "Possible pedestrian on left.",
+  ped: "Possible pedestrian ahead.",
+  closing: "Possible vehicle ahead.",
+  glare: "Possible glare.",
 };
 
 function phrase(key: string): string {
@@ -61,11 +58,7 @@ export function phraseFor(opts: {
   condition: string;
   prevCondition: string;
   alerts: string[];
-  overspeed: boolean;
-  visibilityM: number;
-  prevVisibilityM: number;
 }): string | null {
-  if (opts.overspeed) return phrase("overspeed");
   if (opts.alerts.includes("BRAKE LIGHTS AHEAD")) return phrase("brake");
   if (opts.alerts.some((a) => a.startsWith("PEDESTRIAN"))) {
     const left = opts.alerts.some((a) => a.includes("LEFT"));
@@ -73,8 +66,6 @@ export function phraseFor(opts: {
   }
   if (opts.alerts.includes("VEHICLE CLOSING")) return phrase("closing");
   if (opts.alerts.includes("ONCOMING GLARE")) return phrase("glare");
-  if (opts.condition === "DENSE FOG" && opts.prevCondition !== "DENSE FOG") return phrase("dense");
-  if (opts.visibilityM > opts.prevVisibilityM + 40 && opts.condition !== "DENSE FOG") return phrase("improving");
   return null;
 }
 

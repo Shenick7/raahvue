@@ -89,6 +89,12 @@ export class WeatherMap {
     this.reportLayer?.[this.layers.reports ? "addTo" : "removeFrom"](this.map);
   }
 
+  clearRoute(): void {
+    this.routeLayer?.clearLayers();
+    this.fogLayer?.clearLayers();
+    this.markers.clear();
+  }
+
   drawRoute(intel: RouteIntel): void {
     if (!this.map || !this.routeLayer || !this.fogLayer) return;
     this.routeLayer.clearLayers();

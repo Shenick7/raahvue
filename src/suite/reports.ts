@@ -17,12 +17,7 @@ const KEY = "clearlane.reports.v1";
 
 export function loadReports(now = Date.now()): FogReport[] {
   const stored = read();
-  const live = stored.filter((r) => r.expiresAt > now);
-  if (!live.length && !stored.length) {
-    const seeded = seed(now);
-    write(seeded);
-    return seeded;
-  }
+  const live = stored.filter((r) => !r.sample && r.expiresAt > now);
   if (live.length !== stored.length) write(live);
   return live.sort((a, b) => b.createdAt - a.createdAt);
 }
@@ -69,37 +64,6 @@ export function expiryClock(report: FogReport, now = Date.now()): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
-
-function seed(now: number): FogReport[] {
-  return [
-    sample("NH 48 Ambur–Krishnagiri", 12.68, 78.45, "fog", "Valley fog after Krishnagiri toll.", 90, now),
-    sample("NH 44 near Shoolagiri", 12.67, 77.95, "haze", "Light haze on the Bengaluru approach.", 60, now),
-    sample("Yamuna Expressway km 42", 28.12, 77.55, "rain", "Wet surface and spray after Jewar.", 45, now),
-  ];
-}
-
-function sample(
-  place: string,
-  lat: number,
-  lon: number,
-  severity: ReportSeverity,
-  note: string,
-  ttlMin: number,
-  now: number,
-): FogReport {
-  return {
-    id: `sample-${place}`,
-    place,
-    lat,
-    lon,
-    severity,
-    note,
-    createdAt: now - 8 * 60 * 1000,
-    expiresAt: now + ttlMin * 60 * 1000,
-    confirms: 2,
-    sample: true,
-  };
 }
 
 function read(): FogReport[] {

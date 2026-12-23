@@ -134,6 +134,7 @@ uniform float uCompare;
 uniform float uSplit;
 uniform float uLineW;
 uniform float uOff;
+uniform vec2 uWindow;
 
 float L(vec2 o){ return lum(texture2D(uAcc, v + o * uTs).rgb); }
 
@@ -212,6 +213,11 @@ void main(){
     K = mix(K, K / (1.0 + crush * 2.3), crush);
   }
 
+  // Blend a bounded, histogram-based stretch into low-contrast frames.
+  // Use the same incoming pixels as the raw view, without inserting detail.
+  float strength = smoothstep(1.0, 2.6, uWindow.y) * p_omega;
+  vec3 stretch = (raw - uWindow.x) * uWindow.y + vec3(0.48);
+  K = mix(K, clamp(stretch, 0.0, 1.0), strength * 0.84);
   if (p_edge > 0.001) {
     float s = 1.5;
     float tl = L(vec2(-s, s)), tc = L(vec2(0.0, s)), tr = L(vec2(s, s));

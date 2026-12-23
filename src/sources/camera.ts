@@ -15,6 +15,8 @@ export class CameraSession {
   torchOn = false;
   caps: CameraCaps = { devices: [], zoom: null, torch: false };
 
+  private generation = 0;
+
   constructor(video: HTMLVideoElement) {
     this.video = video;
   }
@@ -24,6 +26,8 @@ export class CameraSession {
       throw new Error("Camera API is not available. Open this page over HTTPS in Safari or Chrome.");
     }
     this.stop();
+    const generation = this.generation;
+    if (opts?.facing) this.deviceId = null;
     if (opts?.facing) this.facing = opts.facing;
     if (opts?.deviceId) this.deviceId = opts.deviceId;
     const video: MediaTrackConstraints = {
@@ -34,12 +38,22 @@ export class CameraSession {
     if (this.deviceId) video.deviceId = { exact: this.deviceId };
     else video.facingMode = { ideal: this.facing };
     const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    if (generation !== this.generation) {
+      stream.getTracks().forEach(track => track.stop());
+      throw new Error("Camera request cancelled");
+    }
     this.stream = stream;
     this.video.srcObject = stream;
     this.video.muted = true;
     this.video.playsInline = true;
-    await this.video.play().catch(() => undefined);
-    await this.refreshCaps();
+    try {
+      await this.video.play();
+      await this.refreshCaps();
+      if (generation !== this.generation) throw new Error("Camera request cancelled");
+    } catch (error) {
+      if (generation === this.generation) this.stop();
+      throw error;
+    }
     const track = stream.getVideoTracks()[0];
     const settings = track?.getSettings();
     if (settings?.deviceId) this.deviceId = settings.deviceId;
@@ -47,8 +61,10 @@ export class CameraSession {
   }
 
   async refreshCaps(): Promise<void> {
-    const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    const generation = this.generation;
+    const devices = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "videoinput");
     const track = this.stream?.getVideoTracks()[0];
+    if (generation !== this.generation) throw new Error("Camera request cancelled");
     const c = track?.getCapabilities?.() as MediaTrackCapabilities & {
       zoom?: { min: number; max: number; step: number };
       torch?: boolean;
@@ -102,6 +118,7 @@ export class CameraSession {
   }
 
   stop(): void {
+    this.generation++;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     this.video.srcObject = null;

@@ -1,86 +1,32 @@
-const CACHE = "raahvue-v3";
-const SHELL = [
-  "/",
-  "/index.html",
-  "/manifest.webmanifest",
-  "/favicon.svg",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/apple-touch-icon.png",
-];
+const CACHE = "raahvue-__VERSION__";
+const FILES = [/* shell */];
 
-// The JS and CSS files have hashed names that change every release, so read
-// them from the current index.html. Without this, the app would not open
-// offline after the first visit, only after a second one.
-async function entryAssets() {
-  try {
-    const res = await fetch("/index.html", { cache: "no-store" });
-    if (!res.ok) return [];
-    const html = await res.text();
-    const found = new Set();
-    for (const m of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) found.add(m[1]);
-    return [...found];
-  } catch {
-    return [];
-  }
-}
-
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(CACHE);
-      await cache.addAll(SHELL);
-      const assets = await entryAssets();
-      await Promise.all(assets.map((url) => cache.add(url).catch(() => undefined)));
-      await self.skipWaiting();
-    })(),
-  );
+self.addEventListener("install", event => {
+  if (!FILES.length) return;
+  event.waitUntil(caches.open(CACHE).then(cache =>
+    cache.addAll(FILES.map(path => new Request(path, { cache: "reload" })))
+  ));
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    (async () => {
-      const keys = await caches.keys();
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
-      await self.clients.claim();
-    })(),
-  );
+self.addEventListener("activate", event => {
+  if (!FILES.length) return;
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(name => name.startsWith("raahvue-") && name !== CACHE)
+      .map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  if (req.method !== "GET") return;
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-  const navigate = req.mode === "navigate" || url.pathname === "/" || url.pathname.endsWith(".html");
-  if (navigate) {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match("/index.html"))),
-    );
-    return;
+self.addEventListener("fetch", event => {
+  const request = event.request;
+  const url = new URL(request.url);
+  if (!FILES.length || request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (request.mode === "navigate") {
+    event.respondWith(fetch(request).catch(async () =>
+      (await caches.match("/index.html", { cacheName: CACHE })) || Response.error()
+    ));
+  } else if (FILES.includes(url.pathname) && !url.search) {
+    event.respondWith(caches.match(request, { cacheName: CACHE }).then(hit => hit || fetch(request)));
   }
-  event.respondWith(
-    caches.match(req).then((hit) => {
-      // Hashed build files never change, so a cached copy is always right.
-      if (hit && url.pathname.startsWith("/assets/")) return hit;
-      const fetched = fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => hit || Response.error());
-      return hit || fetched;
-    }),
-  );
 });

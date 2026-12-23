@@ -1,3 +1,4 @@
+import { contrastWindow } from "./contrast";
 import type { SceneStats, TuneParams } from "../types";
 import {
   FS_ACC,
@@ -130,6 +131,7 @@ export class FogPipeline implements FramePipeline {
   }
 
   resetTemporal(): void {
+    this.frameNo = 0;
     this.resetAcc = true;
   }
 
@@ -203,6 +205,7 @@ export class FogPipeline implements FramePipeline {
     this.bindTex(3, B.dev.t, f.u.uDev);
     gl.uniform2f(f.u.uTs, 1 / this.W, 1 / this.H);
     gl.uniform3f(f.u.uAir, this.air.r, this.air.g, this.air.b);
+    gl.uniform2f(f.u.uWindow, ...contrastWindow(this.stats.hist));
     gl.uniform1f(f.u.uA, this.air.a);
     gl.uniform1f(f.u.p_omega, params.omega);
     gl.uniform1f(f.u.p_cgain, params.cgain);
@@ -295,7 +298,7 @@ export class FogPipeline implements FramePipeline {
     this.air.g = mix(this.air.g, estG, a);
     this.air.b = mix(this.air.b, estB, a);
     this.air.a = mix(this.air.a, estA, a);
-    const smooth = Math.min(a, 0.12);
+    const smooth = this.frameNo === 0 ? 1 : 0.12;
     this.haze = mix(this.haze, hazeEst, smooth);
     this.luma = mix(this.luma, luma, smooth);
     this.highlight = mix(this.highlight, hiRatio * 3.2, smooth);
@@ -308,7 +311,6 @@ export class FogPipeline implements FramePipeline {
       haze: this.haze,
       luma: this.luma,
       highlight: clamp(this.highlight, 0, 1),
-      visibilityM: Math.round(mix(35, 780, 1 - this.haze)),
       hist,
     };
   }
@@ -473,7 +475,6 @@ export function emptyStats(): SceneStats {
     haze: 0.3,
     luma: 0.4,
     highlight: 0.1,
-    visibilityM: 400,
     hist: new Uint32Array(64),
   };
 }

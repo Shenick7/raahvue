@@ -14,6 +14,14 @@ export class CopilotEngine {
   private mlDets: import("./types").Detection[] = [];
   hazardsOn = true;
 
+  private generation = 0;
+
+  reset(): void {
+    this.generation++;
+    this.tracker = new HazardTracker();
+    this.mlDets = [];
+  }
+
   startMl(): void {
     this.ml.start();
   }
@@ -31,14 +39,15 @@ export class CopilotEngine {
     const visibility = readVisibility(stats, wetHint);
     if (!this.hazardsOn) return { tracks: [], visibility };
     const img = this.sampler.sample(source);
-    const cv = img ? detectHazardsCv(img) : [];
+    const cv = img ? detectHazardsCv(img).filter(d => d.kind === "taillight" || d.kind === "headlight") : [];
     if (this.ml.status === "ml" && !this.mlBusy && now - this.lastMl > 480) {
+      const generation = this.generation;
       this.mlBusy = true;
       this.lastMl = now;
       void this.ml
         .detect(source)
         .then((dets) => {
-          this.mlDets = dets;
+          if (generation === this.generation) this.mlDets = dets;
         })
         .catch(() => {
           this.mlDets = [];
