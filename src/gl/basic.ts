@@ -18,6 +18,8 @@ export class BasicPipeline implements FramePipeline {
   private frameNo = 0;
   private W = 0;
   private H = 0;
+  private integral = new Uint32Array(0);
+  private window: [number, number] = [0.5, 1];
   private lut = new Uint8ClampedArray(256);
 
   constructor(canvas: HTMLCanvasElement) {
@@ -62,10 +64,16 @@ export class BasicPipeline implements FramePipeline {
     const ctx = this.ctx;
 
     ctx.drawImage(img, 0, 0, w, h);
-    if (this.frameNo % 6 === 0) this.readStats(img);
+    if (this.frameNo % 6 === 0) {
+      this.readStats(img);
+      const next = contrastWindow(this.stats.hist);
+      const response = this.frameNo === 0 ? 1 : 0.25;
+      this.window[0] += response * (next[0] - this.window[0]);
+      this.window[1] += response * (next[1] - this.window[1]);
+    }
     this.frameNo++;
     if (off) return true;
-    const [center, stretch] = contrastWindow(this.stats.hist);
+    const [center, stretch] = this.window;
     const strength = params.dehaze;
     const gain = 1 + (stretch - 1) * strength + params.contrast * 0.52;
     const pivot = center + (0.38 - center) * Math.min(1, stretch - 1) * strength;
@@ -77,14 +85,58 @@ export class BasicPipeline implements FramePipeline {
       this.lut[i] = 255 * (0.32 * (x + lift - glare) + 0.68 * clamp(y + lift - glare, 0, 1));
     }
     const left = compare ? Math.min(w - 1, Math.round(w * split)) : 0;
-    const image = ctx.getImageData(left, 0, w - left, h);
+    // An integral luminance image gives constant-time local averages on
+    // devices without fragment shaders. Include both halves in the average
+    // so dragging Compare never changes the neighbourhood being filtered.
+    const image = ctx.getImageData(0, 0, w, h);
     const pixels = image.data;
-    for (let i = 0; i < pixels.length; i += 4) {
-      pixels[i] = this.lut[pixels[i]];
-      pixels[i + 1] = this.lut[pixels[i + 1]] * (1 - 0.16 * params.warmth);
-      pixels[i + 2] = this.lut[pixels[i + 2]] * (1 - 0.55 * params.warmth);
+    const stride = w + 1;
+    const radius = Math.max(6, Math.round(Math.min(w, h) * 0.043));
+    const focus = params.focus;
+    if (focus > 0) {
+      if (this.integral.length !== stride * (h + 1)) this.integral = new Uint32Array(stride * (h + 1));
+      const sum = this.integral;
+      sum.fill(0, 0, stride);
+      for (let y = 0; y < h; y++) {
+        let running = 0;
+        const row = (y + 1) * stride;
+        sum[row] = 0;
+        for (let x = 0; x < w; x++) {
+          const i = 4 * (y * w + x);
+          running += (77 * pixels[i] + 150 * pixels[i + 1] + 29 * pixels[i + 2]) >>> 8;
+          sum[row + x + 1] = running + sum[row - stride + x + 1];
+        }
+      }
     }
-    ctx.putImageData(image, left, 0);
+    const sum = this.integral;
+    for (let y = 0; y < h; y++) {
+      const top = Math.max(0, y - radius);
+      const end = Math.min(h, y + radius + 1);
+      for (let x = left; x < w; x++) {
+        const i = 4 * (y * w + x);
+        const luma = (77 * pixels[i] + 150 * pixels[i + 1] + 29 * pixels[i + 2]) >>> 8;
+        let delta = this.lut[luma] - luma;
+        if (focus > 0) {
+          const a = Math.max(0, x - radius);
+          const b = Math.min(w, x + radius + 1);
+          const box = sum[end * stride + b] - sum[top * stride + b]
+            - sum[end * stride + a] + sum[top * stride + a];
+          const mean = box / ((b - a) * (end - top));
+          const detail = luma - mean;
+          const amount = Math.min(1, Math.abs(detail) / 12) * Math.min(1, mean / 45);
+          const boost = amount * detail * (0.85 + strength) / (1 + Math.abs(detail) / 19);
+          const veil = clamp((mean - 56) / 145, 0, 1) * luma * (1 - luma / 255);
+          delta = delta * (1 - 0.66 * focus) + focus * (boost - 0.5 * strength * veil);
+        }
+        const low = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+        const high = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+        delta = clamp(delta, -low, 255 - high);
+        pixels[i] += delta;
+        pixels[i + 1] = (pixels[i + 1] + delta) * (1 - 0.16 * params.warmth);
+        pixels[i + 2] = (pixels[i + 2] + delta) * (1 - 0.55 * params.warmth);
+      }
+    }
+    ctx.putImageData(image, 0, 0, left, 0, w - left, h);
     if (compare) {
       ctx.fillStyle = "rgba(255,255,255,0.9)";
       ctx.fillRect(Math.round(w * split) - 1, 0, 2, h);

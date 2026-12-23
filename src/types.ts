@@ -1,4 +1,5 @@
 export type PresetId =
+  | "focus"
   | "auto"
   | "light"
   | "dense"
@@ -14,6 +15,7 @@ export type DemoId = "highway" | "night" | "mountain" | "rain";
 export type SourceKind = "camera" | "demo" | "image" | "video";
 
 export interface TuneParams {
+  focus: number;
   dehaze: number;
   contrast: number;
   glare: number;
@@ -54,6 +56,7 @@ export interface FrameSource {
 }
 
 export const TUNE_KEYS = [
+  "focus",
   "dehaze",
   "contrast",
   "glare",

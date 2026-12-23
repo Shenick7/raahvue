@@ -51,7 +51,7 @@ void main(){
   vec3 f = texture2D(uFrame, v).rgb;
   vec3 a = texture2D(uPrev, v).rgb;
   float d = length(f - a);
-  float k = mix(uK, 1.0, smoothstep(0.045, 0.20, d));
+  float k = mix(uK, 1.0, smoothstep(0.018, 0.095, d));
   gl_FragColor = vec4(mix(a, f, k), 1.0);
 }
 `;
@@ -80,13 +80,27 @@ uniform sampler2D uMean;
 uniform vec2 uTs;
 void main(){
   float s = 0.0;
-  for (int j = 0; j < 4; j++) {
-    for (int i = 0; i < 4; i++) {
-      vec2 uv = v + (vec2(float(i), float(j)) - 1.5) * 2.0 * uTs;
-      s += abs(lum(texture2D(uSrc, uv).rgb) - texture2D(uMean, uv).g);
+  vec2 direction = vec2(0.0);
+  float variation = 0.0;
+  // Sixteen samples already cover an 8x8 block. Accumulate signed
+  // gradients over each 2x2 group before smoothing the support field.
+  for (int j = 0; j < 2; j++) {
+    for (int i = 0; i < 2; i++) {
+      vec2 uv = v + (vec2(float(i),float(j)) - 0.5) * 4.0 * uTs;
+      float a = lum(texture2D(uSrc, uv - uTs).rgb);
+      float b = lum(texture2D(uSrc, uv + vec2(uTs.x, -uTs.y)).rgb);
+      float c = lum(texture2D(uSrc, uv + vec2(-uTs.x, uTs.y)).rgb);
+      float d = lum(texture2D(uSrc, uv + uTs).rgb);
+      vec2 grad = 0.5 * vec2(b + d - a - c, c + d - a - b);
+      direction += grad;
+      variation += length(grad);
+      vec4 delta = vec4(a,b,c,d) - texture2D(uMean, uv).g;
+      s += dot(abs(delta),vec4(1.0));
     }
   }
-  gl_FragColor = vec4(clamp(s / 16.0 * 4.0, 0.0, 1.0), 0.0, 0.0, 1.0);
+  // Fine noise tends to cancel. Continuous edges retain a direction.
+  float support = length(direction) / (variation + 0.024);
+  gl_FragColor = vec4(clamp(s * 0.25, 0.0, 1.0), support, 0.0, 1.0);
 }
 `;
 
@@ -116,6 +130,7 @@ uniform sampler2D uRaw;
 uniform sampler2D uMean;
 uniform sampler2D uDev;
 uniform vec2 uTs;
+uniform float p_focus;
 uniform float p_omega;
 uniform float p_cgain;
 uniform float p_dn;
@@ -161,7 +176,10 @@ void main(){
       texture2D(uAcc, v + vec2(-1.0, 1.0) * uTs).rgb +
       texture2D(uAcc, v + vec2( 1.0,-1.0) * uTs).rgb +
       texture2D(uAcc, v + vec2(-1.0,-1.0) * uTs).rgb;
-    I = mix(raw, n / 8.0, clamp(p_dn * 0.46, 0.0, 0.82));
+    vec3 neighbours = n / 8.0;
+    float isolated = 1.0 - smoothstep(0.014, 0.065, abs(lum(raw) - lum(neighbours)));
+    float weight = mix(p_dn * 0.46, 0.82 * isolated + 0.08, p_focus);
+    I = mix(raw, neighbours, clamp(weight, 0.0, 0.9));
   }
 
   // Keep luminance ordered through headlight glare. A peak-dependent
@@ -169,7 +187,8 @@ void main(){
   vec4 m = texture2D(uMean, v);
   float Y = lum(I);
   float mean = m.g;
-  float dev = texture2D(uDev, v).r * 0.25;
+  vec4 field = texture2D(uDev, v);
+  float dev = field.r * 0.25;
   float lit = smoothstep(0.025, 0.18, mean);
   float g = 1.0 + (p_cgain - 1.0) * 0.34;
   float detail = Y - mean;
@@ -194,6 +213,33 @@ void main(){
   float gain = (0.35 + 0.95 * p_omega + 0.45 * (g - 1.0)) * lit;
   Yo += clamp(gain * mid * edgeWeight / (1.0 + 10.0 * abs(mid)),
               -0.32 * headroom, 0.32 * headroom);
+  // Raah Focus. Use a smoothly varying gain field so the centre of a
+  // stripe is enhanced with its edges even where its own gradient is zero.
+  if (p_focus > 0.001) {
+    float support = smoothstep(0.08, 0.44, field.g);
+    float gain = (1.46 + 2.32 * support) * (0.55 + p_omega);
+    gain *= 1.0 / (1.0 + 4.0 * dev);
+    float delta = Y - mean;
+    float signal = smoothstep(0.005, 0.055, abs(delta));
+    float quiet = smoothstep(0.008, 0.035, dev);
+    float band = delta * gain * (0.12 + 0.88 * signal) * (0.44 + 0.56 * quiet) / (1.0 + 12.0 * abs(delta));
+    float veil = smoothstep(0.20, 0.78, m.r);
+    float anchor = Y * (1.0 - Y);
+    float tone = -veil * anchor * (0.28 + 0.67 * p_omega);
+    // Limit spatial gain near the endpoints before applying the
+    // tone curve. Very bright lamp cores retain a positive slope.
+    float lift = lit * band * (0.38 + 2.56 * anchor);
+    float room = max(0.001, lift > 0.0 ? 1.0 - Y : Y);
+    float limit = abs(lift) / room;
+    lift /= sqrt(1.0 + limit * limit);
+    float focusY = Y + tone + lift;
+    float fineGain = smoothstep(0.012, 0.055, abs(mid)) * sign(mid) * sign(delta);
+    focusY += max(fineGain, 0.0) * clamp(mid, -0.065, 0.065) * 0.68 * lit * anchor * 4.0;
+    focusY += p_shadow * 0.6 * anchor * (1.0 - Y);
+    focusY -= p_glare * 0.12 * focusY * focusY * focusY;
+    // Retain small-scale detail from the original processing path.
+    Yo = mix(Yo, focusY, 0.85 * p_focus);
+  }
   // Stretch narrow histograms without pushing the tails to white or black.
   float strength = smoothstep(1.0, 2.6, uWindow.y) * p_omega;
   float x = (Y - uWindow.x) * uWindow.y;
@@ -214,7 +260,13 @@ void main(){
     float gy = (tl + 2.0 * tc + tr) - (bl + 2.0 * bc + br);
     float mag = length(vec2(gx, gy)) * g;
     float e = smoothstep(0.07, 0.30, mag) * lit;
-    K = mix(K, vec3(1.0, 0.82, 0.15), e * p_edge);
+    // Keep coloured outlines exclusive to explicit assist modes.
+    if (p_focus > 0.001) {
+      float delta = clamp(mid * 1.6, -0.10, 0.10) * e * p_edge * step(0.0, mid * detail);
+      K += vec3(clamp(delta, -min(K.r, min(K.g, K.b)), 1.0 - max(K.r, max(K.g, K.b))));
+    } else {
+      K = mix(K, vec3(1.0, 0.82, 0.15), e * p_edge);
+    }
   }
 
   if (p_warm > 0.001) {

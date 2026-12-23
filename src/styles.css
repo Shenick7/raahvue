@@ -735,6 +735,21 @@ body.cockpit-live .sheet {
   background: #101820;
   font-weight: 700;
 }
+.mode-grid button[data-preset="focus"] {
+  grid-column: 1 / -1;
+  text-align: left;
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--cyan);
+}
+.mode-grid button[data-hint]::after {
+  content: attr(data-hint);
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--mut);
+}
+.mode-grid button[aria-pressed="true"]::before { content: "✓  "; }
 .mode-grid button.on {
   background: rgba(56, 189, 248, 0.16);
   border-color: var(--cyan);
