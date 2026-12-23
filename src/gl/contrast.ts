@@ -15,6 +15,9 @@ export function contrastWindow(hist: Uint32Array): [number, number] {
   const hi = quantile(0.96);
   const span = hi - lo;
   const center = (hi + lo) / 2;
-  const weight = Math.min(1, span / 0.06) * Math.min(1, Math.max(0, (center - 0.2) / 0.28));
-  return [center, 1 + weight * Math.max(0, Math.min(2.6, 0.72 / Math.max(span, 0.01) - 1))];
+  // Night-fog road bands centre near 0.15; gating on a bright centre
+  // disabled the stretch exactly when it was needed (real-video test
+  // 24 Dec 2026). Weight by span only, cap gain to protect noise.
+  const weight = Math.min(1, span / 0.05);
+  return [center, 1 + weight * Math.max(0, Math.min(2.2, 0.62 / Math.max(span, 0.01) - 1))];
 }

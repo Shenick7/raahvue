@@ -68,12 +68,12 @@ export class BasicPipeline implements FramePipeline {
     const [center, stretch] = contrastWindow(this.stats.hist);
     const strength = params.dehaze;
     const gain = 1 + (stretch - 1) * strength + params.contrast * 0.52;
-    const pivot = center + (0.48 - center) * Math.min(1, stretch - 1) * strength;
+    const pivot = center + (0.38 - center) * Math.min(1, stretch - 1) * strength;
     for (let i = 0; i < 256; i++) {
       const x = i / 255;
       const y = (x - center) * gain + pivot;
       const lift = params.shadow * 0.52 * x * (1 - x) ** 2;
-      const glare = params.glare * 0.105 * x ** 3;
+      const glare = params.glare * 0.16 * x ** 3;
       this.lut[i] = 255 * (0.32 * (x + lift - glare) + 0.68 * clamp(y + lift - glare, 0, 1));
     }
     const left = compare ? Math.min(w - 1, Math.round(w * split)) : 0;
@@ -97,18 +97,23 @@ export class BasicPipeline implements FramePipeline {
     if (!sc) return;
     sc.drawImage(img, 0, 0, STATS_W, STATS_H);
     const px = sc.getImageData(0, 0, STATS_W, STATS_H).data;
-    const n = STATS_W * STATS_H;
+    // Road-band stats only (y 20-55%, x 10-90%), matching the WebGL
+    // pipeline: dashboard/sky dilution hid night fog from Auto.
     const hist = new Uint32Array(64);
     let lumaSum = 0;
     let darkSum = 0;
     let hi = 0;
-    const lumas = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
+    const lumas = new Float32Array(STATS_W * STATS_H);
+    let n = 0;
+    for (let i = 0; i < STATS_W * STATS_H; i++) {
+      const row = Math.floor(i / STATS_W) / STATS_H;
+      const col = (i % STATS_W) / STATS_W;
+      if (row < 0.2 || row > 0.55 || col < 0.1 || col > 0.9) continue;
       const r = px[i * 4] / 255;
       const g = px[i * 4 + 1] / 255;
       const b = px[i * 4 + 2] / 255;
       const y = 0.299 * r + 0.587 * g + 0.114 * b;
-      lumas[i] = y;
+      lumas[n++] = y;
       lumaSum += y;
       darkSum += Math.min(r, g, b);
       if (y > 0.86) hi++;

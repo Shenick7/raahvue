@@ -11,18 +11,18 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 - Tail-light / brake-light pair tracking and oncoming high-beam lock, even when the ML model is offline
 - Automotive AR corner brackets with class labels and green / amber / red proximity
 - Image contrast status and optional GPS or simulated speed
-- Opt-in Route Visibility Ahead forecast from Open-Meteo, with a demo countdown that needs no GPS
-- Toggleable hands-free voice co-pilot with rate-limited alerts
+- Opt-in Route Visibility Ahead hourly forecast from Open-Meteo, with a simulated demo countdown that needs no GPS
+- Toggleable hands-free voice alerts for forecast visibility changes, with rate limiting; alerts are forecasts from hourly weather data, not measurements of the road right now
 - Optional fixed framing guides without lane detection
-- Phone bottom thumb dock and glanceable telemetry, plus a desktop side intelligence rail
+- Phone bottom thumb dock and glanceable telemetry, plus a desktop side rail
 - Branding: RaahVue — A Shenick Jain Product
-- Four views: Cockpit, Route & Map, Planner, and Community Reports
-- Route intelligence for Indian highway presets, fog prediction, live weather map, and departure comparison
+- Four views: Cockpit, Route & Map, Planner, and My road notes
+- Route weather for example route presets (route inputs start empty), hourly fog forecast samples on the forecast map, and departure comparison; planner percentages are shares of route forecast samples, not probabilities
 - Dashcam recording with burned-in time, speed, image status, and RAAHVUE overlay
 - English UI plus installable PWA
-- Personal road notes with automatic expiry and no prefilled reports
+- My road notes with automatic expiry, no prefilled notes, and no sharing: notes stay only on this device and other users cannot see them
 - Keyboard on desktop: Space compare, M voice mute, H HUD mirror
-- Instant demo scenes with moving vehicles, brake lights, a roadside pedestrian, and changing fog
+- Landing puts the real camera and route weather first; simulated demo scenes sit in a collapsed section labelled not real, and a persistent simulation banner with an Exit demo button stays on screen while a demo runs
 - Live rear camera, photo/video testing, compare wipe, Pro Lab, capture, and PWA offline shell
 
 ## Run locally
@@ -43,7 +43,7 @@ npm run preview
 
 ## Attribution
 
-Weather forecasts and geocoding use the free Open-Meteo API with no key. Road geometry uses the public OSRM router, with a direct-corridor fallback. Rain radar uses the public RainViewer Weather Maps API. Map tiles come from OpenStreetMap.de, with OpenStreetMap.org and OpenStreetMap.fr as free fallbacks. Optional object detection loads the public TensorFlow.js COCO-SSD model and falls back to on-device CV if that download fails. None of these services require an API key or a paid plan. If a free endpoint is offline or rate-limited, RaahVue keeps the camera, hazards, and dashcam running and uses cached or listed route data.
+Weather forecasts and geocoding use the free Open-Meteo API with no key. Road geometry uses the public OSRM router; when road routing is unavailable, distance/time are not shown and a direct corridor is used only for forecast samples. Rain radar uses the public RainViewer Weather Maps API. Map tiles come from OpenStreetMap.de, with OpenStreetMap.org and OpenStreetMap.fr as free fallbacks. Optional object detection loads the public TensorFlow.js COCO-SSD model and falls back to on-device CV if that download fails. None of these services require an API key or a paid plan. If a free endpoint is offline or rate-limited, RaahVue keeps the camera, hazards, and dashcam running and uses cached or listed route data.
 
 ## Credits
 

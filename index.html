@@ -47,7 +47,7 @@
         <button type="button" data-view="cockpit" data-testid="nav-cockpit" data-i18n="cockpit">Cockpit</button>
         <button type="button" data-view="route" data-testid="nav-route" data-i18n="route">Route &amp; Map</button>
         <button type="button" data-view="planner" data-testid="nav-planner" data-i18n="planner">Planner</button>
-        <button type="button" data-view="reports" data-testid="nav-reports" data-i18n="reports">Reports</button>
+        <button type="button" data-view="reports" data-testid="nav-reports" data-i18n="reports">My road notes</button>
       </nav>
       <div class="chrome-tools">
         <span class="net" id="netStatus" data-testid="net-status">Online</span>
@@ -76,25 +76,31 @@
 
       <div class="cta-row">
         <button class="btn primary" id="btnCamera" data-testid="start-camera" data-i18n="startCamera">Start rear camera</button>
+        <button class="btn ghost route-cta" type="button" id="btnRouteWeatherLand" data-testid="route-weather-land" data-view="route" data-i18n="routeWeatherCta">Check route weather</button>
         <button class="btn ghost" id="btnFile" data-testid="load-file" data-i18n="loadFile">Load photo or video</button>
       </div>
       <p id="landErr" class="err" role="alert"></p>
 
+      <details class="demo-block" data-testid="demo-details">
+        <summary class="demo-summary">
+          <span class="demo-summary-title" data-i18n="demosTitle">Simulated demos — not real</span>
+          <span class="demo-summary-hint" data-i18n="demosHint">SIMULATED ONLY — synthetic scenes with simulated speed and weather. Not your camera, not real road conditions, and not a forecast. No camera access.</span>
+        </summary>
+        <div class="demo-grid" id="demoGrid"></div>
+      </details>
+
       <div id="eyesLand" data-testid="eyes-land"></div>
 
-      <div class="demo-block">
-        <div class="demo-head">
-          <h2 data-i18n="demosTitle">Simulated scenes</h2>
-          <p data-i18n="demosHint">Synthetic scenes with simulated speed and weather. No camera access.</p>
-        </div>
-        <div class="demo-grid" id="demoGrid"></div>
-      </div>
-
       <footer class="land-foot">
-        <span data-i18n="offlineHint">Demos work after caching. Live weather and maps need internet.</span>
+        <span data-i18n="offlineHint">Simulated demos work after caching. Route weather forecasts and maps need internet.</span>
         <button class="linkish" id="btnAboutLand" data-testid="about-land" data-i18n="aboutLand">About &amp; license</button>
       </footer>
     </section>
+
+    <div class="sim-banner hidden" id="simBanner" data-testid="sim-banner" role="status" aria-live="polite">
+      <strong data-i18n="simBannerText">SIMULATION — not real road conditions</strong>
+      <button type="button" id="btnExitDemo" data-testid="exit-demo" data-i18n="exitDemo">Exit demo</button>
+    </div>
 
     <div id="app" class="app hidden" data-testid="app">
       <div class="stage" id="stage">
@@ -160,7 +166,7 @@
       <aside class="sheet" id="moreSheet" data-testid="more-sheet">
         <div class="sheet-head"><h2 data-i18n="cockpitTitle">Cockpit</h2><button class="linkish" data-close data-i18n="close">Close</button></div>
         <div class="more-grid">
-          <button class="sheet-btn" id="btnScenes" data-testid="scenes" data-i18n="scenes">Demo scenes</button>
+          <button class="sheet-btn" id="btnScenes" data-testid="scenes" data-i18n="scenes">Simulated demos</button>
           <button class="sheet-btn" id="btnFileApp" data-testid="load-file-app" data-i18n="photoVideo">Photo or video</button>
           <button class="sheet-btn on" id="btnLanes" data-testid="lanes" data-i18n="lanes">Fixed guide lines</button>
           <button class="sheet-btn" id="btnRoute" data-testid="route-toggle" data-i18n="routeAhead">Route ahead</button>
@@ -174,7 +180,8 @@
       </aside>
 
       <aside class="sheet" id="sceneSheet" data-testid="scene-sheet">
-        <div class="sheet-head"><h2 data-i18n="scenes">Demo scenes</h2><button class="linkish" data-close data-i18n="close">Close</button></div>
+        <div class="sheet-head"><h2 data-i18n="scenes">Simulated demos</h2><button class="linkish" data-close data-i18n="close">Close</button></div>
+        <p class="fine" data-i18n="demosHint">SIMULATED ONLY — synthetic scenes with simulated speed and weather. Not your camera, not real road conditions, and not a forecast. No camera access.</p>
         <div class="demo-grid compact" id="demoGridApp"></div>
       </aside>
 
@@ -202,7 +209,7 @@
         </section>
         <section class="rail-card">
           <h2 data-i18n="routeAhead">Route ahead</h2>
-          <p id="railRoute" data-testid="rail-route" data-i18n="demoRouteIdle">Demo countdown starts with a scene</p>
+          <p id="railRoute" data-testid="rail-route" data-i18n="demoRouteIdle">Simulated route countdown starts with a demo scene</p>
           <p class="fine" data-fog-card data-testid="rail-fog">Open Route for a forecast.</p>
           <button class="sheet-btn" id="btnRouteDesk" data-testid="route-toggle-desk" data-i18n="routeAhead">Route ahead</button>
         </section>
@@ -223,7 +230,7 @@
             <button class="sheet-btn" id="btnCompareDesk" data-testid="compare-desk" data-i18n="compare">Compare</button>
             <button class="sheet-btn accent" id="btnDashDesk" data-testid="dashcam-desk" data-i18n="dashcam">REC</button>
             <button class="sheet-btn" id="btnSnapDesk" data-testid="snapshot-desk" data-i18n="capture">Capture</button>
-            <button class="sheet-btn" id="btnScenesDesk" data-testid="scenes-desk" data-i18n="scenes">Demo scenes</button>
+            <button class="sheet-btn" id="btnScenesDesk" data-testid="scenes-desk" data-i18n="scenes">Simulated demos</button>
             <button class="sheet-btn" id="btnAboutDesk" data-testid="about-desk" data-i18n="info">Info</button>
             <button class="sheet-btn" id="btnHomeDesk" data-testid="home-desk" data-i18n="home">Home</button>
           </div>
@@ -257,25 +264,26 @@
     <section class="suite hidden" id="view-route" data-testid="view-route">
       <div class="suite-head">
         <h2 data-i18n="route">Route &amp; Map</h2>
-        <p class="fine" id="routeStatus">Ambur → Bengaluru</p>
+        <p class="fine" id="routeStatus" data-i18n="routePrompt">Enter origin and destination or use GPS</p>
       </div>
       <form class="route-form" id="routeForm" onsubmit="return false">
-        <label><span data-i18n="origin">Origin</span><input id="originInput" data-testid="origin-input" value="Ambur" /></label>
-        <label><span data-i18n="destination">Destination</span><input id="destInput" data-testid="dest-input" value="Bengaluru" /></label>
+        <label><span data-i18n="origin">Origin</span><input id="originInput" data-testid="origin-input" data-i18n-placeholder="originPlaceholder" placeholder="e.g. Ambur" autocomplete="off" /></label>
+        <label><span data-i18n="destination">Destination</span><input id="destInput" data-testid="dest-input" data-i18n-placeholder="destinationPlaceholder" placeholder="e.g. Bengaluru" autocomplete="off" /></label>
         <button type="button" class="btn primary" id="btnForecast" data-testid="forecast-route" data-i18n="forecastRoute">Forecast route</button>
         <button type="button" class="btn ghost" id="btnGpsOrigin" data-testid="gps-origin" data-i18n="useGps">Use my GPS</button>
       </form>
-      <p class="fine">Route searches share endpoints with OSRM and route points with Open-Meteo. Use my GPS includes your location.</p>
+      <p class="fine" data-i18n="routePrivacy">Route searches share endpoints with OSRM and route points with Open-Meteo. Use my GPS includes your location.</p>
+      <p class="fine preset-hint" data-i18n="presetHint">Example routes — tap one to load it, or enter your own origin and destination above.</p>
       <div class="preset-row" id="routePresets" data-testid="route-presets"></div>
       <article class="fog-card" data-testid="fog-card">
-        <h3 data-i18n="fogCard">Fog prediction</h3>
+        <h3 data-i18n="fogCard">Hourly fog forecast</h3>
         <p data-fog-card>Open Route for a forecast.</p>
         <p id="nextClear" data-testid="next-clear">Next clear visibility: —</p>
       </article>
       <div class="map-tools">
         <button type="button" class="chip on" id="togRain" data-testid="tog-rain" data-i18n="mapRain">Rain radar</button>
-        <button type="button" class="chip on" id="togFog" data-testid="tog-fog" data-i18n="mapFog">Fog zones</button>
-        <button type="button" class="chip on" id="togReports" data-testid="tog-reports" data-i18n="mapReports">Reports</button>
+        <button type="button" class="chip on" id="togFog" data-testid="tog-fog" data-i18n="mapFog">Forecast samples</button>
+        <button type="button" class="chip on" id="togReports" data-testid="tog-reports" data-i18n="mapReports">My road notes</button>
       </div>
       <div class="map-wrap">
         <div id="weatherMap" data-testid="weather-map"></div>
@@ -287,7 +295,7 @@
     <section class="suite hidden" id="view-planner" data-testid="view-planner">
       <div class="suite-head">
         <h2 data-i18n="planner">Planner</h2>
-        <p class="fine" data-i18n="plannerHint">Compare visibility for three departure times on the current route.</p>
+        <p class="fine" data-i18n="plannerHint">Compare forecast visibility for three departure times on the current route. Percentages are shares of route forecast samples, not probabilities.</p>
       </div>
       <div class="depart-row">
         <label>Departure 1<input id="depA" data-testid="dep-a" type="time" value="05:00" /></label>
@@ -300,8 +308,8 @@
 
     <section class="suite hidden" id="view-reports" data-testid="view-reports">
       <div class="suite-head">
-        <h2 data-i18n="reports">Reports</h2>
-        <p class="fine" data-i18n="reportsLocal">Personal road notes stay on this device. Other users cannot see them.</p>
+        <h2 data-i18n="reports">My road notes</h2>
+        <p class="fine" data-i18n="reportsLocal">My road notes stay only on this device. They are not shared, and other users cannot see them.</p>
       </div>
       <form class="report-form" id="reportForm" data-testid="report-form">
         <input id="reportPlace" aria-label="Highway or place" data-testid="report-place" data-i18n-placeholder="place" placeholder="Highway or place" maxlength="80" required />
@@ -312,7 +320,7 @@
           <option value="rain" data-i18n="heavyRain">Heavy Rain</option>
         </select>
         <input id="reportNote" aria-label="Short note" maxlength="140" data-testid="report-note" data-i18n-placeholder="note" placeholder="Short note" />
-        <select id="reportTtl" aria-label="Report expires after" data-testid="report-ttl">
+        <select id="reportTtl" aria-label="Note expires after" data-testid="report-ttl">
           <option value="30" data-i18n="ttl30">30 min</option>
           <option value="60" data-i18n="ttl60" selected>60 min</option>
           <option value="90" data-i18n="ttl90">90 min</option>
@@ -329,7 +337,7 @@
       <button type="button" data-view="cockpit" data-testid="tab-cockpit" data-i18n="cockpit">Cockpit</button>
       <button type="button" data-view="route" data-testid="tab-route" data-i18n="routeTab">Route</button>
       <button type="button" data-view="planner" data-testid="tab-planner" data-i18n="planner">Planner</button>
-      <button type="button" data-view="reports" data-testid="tab-reports" data-i18n="reports">Reports</button>
+      <button type="button" data-view="reports" data-testid="tab-reports" data-i18n="reports">My road notes</button>
     </nav>
 
     <div id="toast" class="toast hidden" role="status"></div>
@@ -337,23 +345,23 @@
     <template id="eyesTemplate">
       <section class="eyes" data-testid="eyes-guide">
         <h2 data-i18n="eyesTitle">Eyes on the Road — How to Use RaahVue Safely</h2>
-        <p class="eyes-summary" data-i18n="eyesSummary">RaahVue is a planning &amp; hands-free voice co-pilot — never hold or watch your phone while driving.</p>
+        <p class="eyes-summary" data-i18n="eyesSummary">RaahVue is for planning and hands-free forecast voice alerts — never hold or watch your phone while driving.</p>
         <div class="eyes-grid">
           <article class="eyes-card">
             <h3 data-i18n="eyesPlanTitle">Plan Before You Drive</h3>
-            <p data-i18n="eyesPlanBody">Check Route Intelligence and the Departure Planner, such as 5 AM versus 7 AM, before starting the engine to avoid dense fog altogether.</p>
+            <p data-i18n="eyesPlanBody">Check the route weather forecast and the Departure Planner, such as 5 AM versus 7 AM, before starting the engine to choose a departure time with better forecast visibility.</p>
           </article>
           <article class="eyes-card">
             <h3 data-i18n="eyesVoiceTitle">Hands-Free Voice Alerts</h3>
-            <p data-i18n="eyesVoiceBody">Connect to car Bluetooth so RaahVue speaks warnings through your car speakers, such as “Reduced visibility forecast 8 km ahead,” while your eyes stay on the road.</p>
+            <p data-i18n="eyesVoiceBody">Connect to car Bluetooth so RaahVue speaks forecast warnings through your car speakers, such as “Reduced visibility forecast 8 km ahead.” That is a forecast from hourly weather data, not a measurement of the road right now, and conditions can differ.</p>
           </article>
           <article class="eyes-card">
             <h3 data-i18n="eyesHudTitle">Co-Driver or Windshield HUD</h3>
-            <p data-i18n="eyesHudBody">Let a front passenger watch the live fog map and enhanced camera, or place the phone flat on the dash in HUD Mirror mode at night.</p>
+            <p data-i18n="eyesHudBody">Let a front passenger watch the hourly forecast map and enhanced camera, or place the phone flat on the dash in HUD Mirror mode at night.</p>
           </article>
           <article class="eyes-card">
-            <h3 data-i18n="eyesCarTitle">Car Screen Ready</h3>
-            <p data-i18n="eyesCarBody">Runs full-screen on Android infotainment head units and CarPlay AI Boxes with a USB front camera, and enhances saved dashcam clips anytime.</p>
+            <h3 data-i18n="eyesCarTitle">Saved Clips</h3>
+            <p data-i18n="eyesCarBody">Load a saved photo or video to compare the original with the contrast filter. A saved clip does not show current road conditions.</p>
           </article>
         </div>
       </section>
@@ -363,7 +371,7 @@
       <div class="safety-gate-card">
         <p class="gate-brand">RaahVue — A Shenick Jain Product</p>
         <h2 id="gateTitle" data-i18n="gateTitle">Safety Disclaimer</h2>
-        <p data-i18n="gateBody">RaahVue is a driving-aid and route-planning tool. Never hold or stare at your phone while driving. Use Route and Departure Planner before leaving, pair Bluetooth for hands-free voice alerts, or let a passenger operate the screen. Camera estimates can be wrong. Never use them to judge safe speed or stopping distance.</p>
+        <p data-i18n="gateBody">RaahVue is a driving-aid and route-planning tool. Never hold or stare at your phone while driving. Use Route and Departure Planner before leaving, pair Bluetooth for hands-free forecast voice alerts, or let a passenger operate the screen. Camera estimates can be wrong. Never use them to judge safe speed or stopping distance.</p>
         <button type="button" class="btn primary" id="btnSafetyAck" data-testid="safety-ack" data-i18n="gateAck">I Understand — Open RaahVue</button>
       </div>
     </div>

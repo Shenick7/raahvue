@@ -57,8 +57,8 @@ export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> =
     contrast: 0.5,
     glare: 0.28,
     shadow: 0.2,
-    sharp: 0.28,
-    edge: 0,
+    sharp: 0.4,
+    edge: 0.3,
     warmth: 0,
     omega: 0.76,
     cgain: 3.9,
@@ -70,12 +70,12 @@ export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> =
     mono: 0,
   }),
   night: pack({
-    dehaze: 0.22,
-    contrast: 0.38,
+    dehaze: 0.48,
+    contrast: 0.48,
     glare: 0.94,
-    shadow: 0.5,
-    sharp: 0.12,
-    edge: 0,
+    shadow: 0.32,
+    sharp: 0.3,
+    edge: 0.22,
     warmth: 0,
     omega: 0.22,
     cgain: 2.3,
@@ -172,16 +172,20 @@ export function autoTarget(haze: number, luma: number, highlight: number, scale:
   const fog = smoothstep(0.22, 0.78, haze);
   const night = (1 - smoothstep(0.1, 0.32, luma)) * (1 - fog * 0.35);
   const glareAmt = Math.max(highlight, night * 0.55);
-  const dehaze = mix(0.18, 0.7, fog);
-  const contrast = mix(0.22, 0.52, fog) + night * 0.06;
+  // Real night-fog video: road-band haze 0.46-0.78 at luma <0.25.
+  // Dehaze hard, keep shadow lift low so the fog veil is pulled down,
+  // and add a little edge accent for lane paint.
+  const nightFog = fog * (1 - smoothstep(0.18, 0.4, luma));
+  const dehaze = mix(0.18, 0.82, fog);
+  const contrast = mix(0.22, 0.62, fog) + night * 0.06;
   return applyTune(
     pack({
       dehaze,
       contrast: clamp(contrast, 0, 1),
       glare: clamp(mix(0.16, 0.88, glareAmt), 0, 1),
-      shadow: clamp(mix(0.1, 0.8, night), 0, 1),
+      shadow: clamp(mix(0.1, 0.8, night) * (1 - nightFog * 0.75), 0, 1),
       sharp: mix(0.18, 0.42, fog),
-      edge: 0,
+      edge: nightFog * 0.3,
       warmth: 0,
       scale,
       expo: mix(1.08, 1.24, fog) + night * 0.22,

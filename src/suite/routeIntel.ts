@@ -5,6 +5,10 @@ export interface LatLon {
   lat: number;
   lon: number;
   label: string;
+  /** Where the coordinates came from. "known" = built-in fallback table. */
+  source?: "geocoded" | "known" | "gps";
+  /** User-visible note when coordinates are not from the geocoder. */
+  geocodeNote?: string;
 }
 
 export interface RoutePoint extends LatLon {
@@ -37,8 +41,15 @@ export interface SegmentForecast {
 export interface RouteIntel {
   origin: LatLon;
   destination: LatLon;
-  distanceKm: number;
-  durationMin: number;
+  /**
+   * Road distance/duration from the router. Null when routing fell back to
+   * an approximate corridor (or the router returned no usable value) —
+   * never an invented estimate.
+   */
+  distanceKm: number | null;
+  durationMin: number | null;
+  /** Set when an endpoint used built-in coordinates; shown in route status. */
+  geocodeNote?: string;
   geometry: [number, number][];
   segments: SegmentForecast[];
   nextClearKm: number | null;
@@ -92,10 +103,23 @@ export async function geocodePlace(name: string): Promise<LatLon> {
     const json = await fetchJson<{ results?: { name: string; latitude: number; longitude: number; admin1?: string }[] }>(url);
     const hit = json.results?.[0];
     if (!hit) throw new Error("Place not found: " + name);
-    return { lat: hit.latitude, lon: hit.longitude, label: hit.admin1 ? `${hit.name}, ${hit.admin1}` : hit.name };
+    return {
+      lat: hit.latitude,
+      lon: hit.longitude,
+      label: hit.admin1 ? `${hit.name}, ${hit.admin1}` : hit.name,
+      source: "geocoded",
+    };
   } catch (err) {
     const known = KNOWN[key];
-    if (known) return known;
+    if (known) {
+      // Built-in coordinates are a fallback, not a geocoder result: label
+      // them so the route status can say so instead of using them silently.
+      return {
+        ...known,
+        source: "known",
+        geocodeNote: `Approx. built-in coordinates used for ${known.label} (geocoder unavailable)`,
+      };
+    }
     throw err instanceof Error ? err : new Error("Geocoding failed");
   }
 }
@@ -104,7 +128,7 @@ export async function buildRouteIntel(originName: string, destName: string, orig
   const origin = originFix ?? (await geocodePlace(originName));
   const destination = await geocodePlace(destName);
   const routed = await fetchRoad(origin, destination);
-  const points = sampleRoute(routed.geometry, routed.distanceKm, 10);
+  const points = sampleRoute(routed.geometry, routed.sampleDistanceKm, 10);
   let weatherOffline = false;
   let utcOffsetSeconds = browserOffsetSeconds();
   let timezone = "local";
@@ -123,6 +147,9 @@ export async function buildRouteIntel(originName: string, destName: string, orig
     if (cached && sameRoute(cached, origin, destination)) {
       return refreshRouteNow({
         ...cached,
+        origin,
+        destination,
+        geocodeNote: geocodeNoteFor(origin, destination),
         weatherOffline: true,
         fallback: routed.fallback || cached.fallback,
       });
@@ -133,6 +160,7 @@ export async function buildRouteIntel(originName: string, destName: string, orig
     destination,
     distanceKm: routed.distanceKm,
     durationMin: routed.durationMin,
+    geocodeNote: geocodeNoteFor(origin, destination),
     geometry: routed.geometry,
     segments,
     nextClearKm: null,
@@ -155,6 +183,7 @@ export function loadRouteCache(): RouteIntel | null {
     if (!fresh(parsed, Date.now())) return null;
     return refreshRouteNow({
       ...parsed,
+      geocodeNote: parsed.geocodeNote ?? geocodeNoteFor(parsed.origin, parsed.destination),
       weatherOffline: !!parsed.weatherOffline,
       utcOffsetSeconds: parsed.utcOffsetSeconds ?? browserOffsetSeconds(),
       timezone: parsed.timezone ?? "local",
@@ -183,9 +212,21 @@ export function refreshRouteNow(intel: RouteIntel, now = Date.now()): RouteIntel
       dewC: sample.dewC,
     };
   });
-  const next = { ...intel, segments, weatherOffline: intel.weatherOffline || segments.some(s => s.visibilityM == null) };
-  next.nextClearKm = nextClearKm(segments);
-  next.nextClearLabel = nextClearLabel(segments);
+  const next: RouteIntel = {
+    ...intel,
+    segments,
+    // A fallback corridor has no road distance/duration, and a missing,
+    // NaN or non-positive router value is no value at all: expose null
+    // rather than a number the UI might present as measured.
+    distanceKm: intel.fallback ? null : positiveOrNull(intel.distanceKm),
+    durationMin: intel.fallback ? null : positiveOrNull(intel.durationMin),
+    geocodeNote: intel.geocodeNote ?? geocodeNoteFor(intel.origin, intel.destination),
+    weatherOffline: intel.weatherOffline || segments.some(s => s.visibilityM == null),
+  };
+  // Segment km along a fallback corridor are internal sample spacing only,
+  // so there is no honest "clear in N km" to report.
+  next.nextClearKm = intel.fallback ? null : nextClearKm(segments);
+  next.nextClearLabel = intel.fallback ? "Unavailable" : nextClearLabel(segments);
   return next;
 }
 
@@ -218,7 +259,14 @@ export function segmentAtHour(segment: SegmentForecast, hourIsoPrefix: string): 
 async function fetchRoad(
   origin: LatLon,
   destination: LatLon,
-): Promise<{ geometry: [number, number][]; distanceKm: number; durationMin: number; fallback: boolean }> {
+): Promise<{
+  geometry: [number, number][];
+  distanceKm: number | null;
+  durationMin: number | null;
+  /** Internal spacing for forecast samples; not a displayed road distance. */
+  sampleDistanceKm: number;
+  fallback: boolean;
+}> {
   try {
     const url = `https://router.project-osrm.org/route/v1/driving/${origin.lon},${origin.lat};${destination.lon},${destination.lat}?overview=full&geometries=geojson`;
     const json = await fetchJson<{
@@ -227,16 +275,28 @@ async function fetchRoad(
     }>(url);
     const route = json.routes?.[0];
     if (!route?.geometry?.coordinates?.length) throw new Error("osrm empty");
+    const distanceKm = positiveOrNull(route.distance / 1000);
+    const durationMin = positiveOrNull(route.duration / 60);
+    if (distanceKm == null || durationMin == null) throw new Error("osrm invalid distance/duration");
     return {
       geometry: route.geometry.coordinates,
-      distanceKm: route.distance / 1000,
-      durationMin: route.duration / 60,
+      distanceKm,
+      durationMin,
+      sampleDistanceKm: distanceKm,
       fallback: false,
     };
   } catch {
+    // Routing unavailable: sample weather along a straight, approximate
+    // corridor, but report no road distance or duration — inventing one
+    // (e.g. straight-line x factor at an assumed speed) would mislead.
     const geometry = interpolate(origin, destination, 16);
-    const distanceKm = haversineKm(origin, destination) * 1.25;
-    return { geometry, distanceKm, durationMin: (distanceKm / 55) * 60, fallback: true };
+    return {
+      geometry,
+      distanceKm: null,
+      durationMin: null,
+      sampleDistanceKm: haversineKm(origin, destination),
+      fallback: true,
+    };
   }
 }
 
@@ -285,16 +345,30 @@ async function fetchHourly(
   return { segments, utcOffsetSeconds, timezone };
 }
 
-function sampleRoute(geometry: [number, number][], distanceKm: number, count: number): RoutePoint[] {
+function sampleRoute(geometry: [number, number][], sampleDistanceKm: number, count: number): RoutePoint[] {
   const n = Math.max(8, Math.min(12, count));
+  const spacingKm = Number.isFinite(sampleDistanceKm) && sampleDistanceKm > 0 ? sampleDistanceKm : 0;
   const out: RoutePoint[] = [];
   for (let i = 0; i < n; i++) {
     const frac = i / (n - 1);
     const idx = Math.round(frac * (geometry.length - 1));
     const [lon, lat] = geometry[idx];
-    out.push({ lat, lon, label: `${Math.round(frac * distanceKm)} km`, km: frac * distanceKm });
+    // km is sample spacing along the (possibly approximate) corridor; the
+    // label stays neutral so it is never read as a measured road position.
+    out.push({ lat, lon, label: `Forecast sample ${i + 1}`, km: frac * spacingKm });
   }
   return out;
+}
+
+function positiveOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function geocodeNoteFor(origin?: LatLon, destination?: LatLon): string | undefined {
+  const notes = [origin?.geocodeNote, destination?.geocodeNote].filter(
+    (note): note is string => typeof note === "string" && note.length > 0,
+  );
+  return notes.length ? notes.join(" · ") : undefined;
 }
 
 function emptySegment(p: Pick<RoutePoint, "km" | "lat" | "lon">): SegmentForecast {

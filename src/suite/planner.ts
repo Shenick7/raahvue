@@ -11,8 +11,10 @@ export interface DeparturePlan {
   hour: number;
   minute: number;
   worstVisM: number | null;
-  fogRisk: number;
-  rainChance: number;
+  /** Percent of route forecast samples at risk of fog; null when no plan. */
+  fogRisk: number | null;
+  /** Percent of route forecast samples with rain; null when no plan. */
+  rainChance: number | null;
   best: boolean;
   segments: { km: number; visibilityM: number | null; foggy: boolean }[];
 }
@@ -25,12 +27,12 @@ export const DEFAULT_DEPARTURES: DepartureHour[] = [
 
 export function compareDepartures(intel: RouteIntel, times: DepartureHour[], now = Date.now()): DeparturePlan[] {
   const plans = times.map((time) => scoreDeparture(intel, time, now));
-  if (intel.weatherOffline || intel.fallback || plans.some(p => p.worstVisM == null)) return plans;
+  if (!plannable(intel) || plans.some(p => p.worstVisM == null)) return plans;
   let bestIdx = 0;
   let bestScore = -Infinity;
   plans.forEach((p, i) => {
     const vis = p.worstVisM ?? 0;
-    const score = vis - p.fogRisk * 8 - p.rainChance * 4;
+    const score = vis - (p.fogRisk ?? 0) * 8 - (p.rainChance ?? 0) * 4;
     if (score > bestScore) {
       bestScore = score;
       bestIdx = i;
@@ -39,12 +41,44 @@ export function compareDepartures(intel: RouteIntel, times: DepartureHour[], now
   return plans.map((p, i) => ({ ...p, best: i === bestIdx }));
 }
 
+/**
+ * A departure plan needs a real routed duration/distance to place each
+ * segment in time. A fallback corridor (or a null/NaN router value) has
+ * neither, so planning must refuse rather than invent a drive time.
+ */
+function plannable(intel: RouteIntel): boolean {
+  return (
+    !intel.weatherOffline &&
+    !intel.fallback &&
+    typeof intel.durationMin === "number" &&
+    Number.isFinite(intel.durationMin) &&
+    intel.durationMin > 0 &&
+    typeof intel.distanceKm === "number" &&
+    Number.isFinite(intel.distanceKm) &&
+    intel.distanceKm > 0
+  );
+}
+
 function scoreDeparture(intel: RouteIntel, time: DepartureHour, now: number): DeparturePlan {
   const offset = intel.utcOffsetSeconds ?? 0;
   const start = nextOccurrenceMs(now, time.hour, time.minute, offset);
-  const driveMin = intel.durationMin;
+  const label = routeHourKey(start, offset).slice(5, 10) + " · " + formatClock(time.hour, time.minute);
+  if (!plannable(intel)) {
+    return {
+      label,
+      hour: time.hour,
+      minute: time.minute,
+      worstVisM: null,
+      fogRisk: null,
+      rainChance: null,
+      best: false,
+      segments: intel.segments.map((seg) => ({ km: seg.km, visibilityM: null, foggy: false })),
+    };
+  }
+  const driveMin = intel.durationMin as number;
+  const distanceKm = intel.distanceKm as number;
   const segments = intel.segments.map((seg) => {
-    const frac = intel.distanceKm > 0 ? seg.km / intel.distanceKm : 0;
+    const frac = distanceKm > 0 ? seg.km / distanceKm : 0;
     const at = start + frac * driveMin * 60 * 1000;
     const sample = currentHourSample(seg.hours, offset, at);
     return {
@@ -62,7 +96,7 @@ function scoreDeparture(intel: RouteIntel, time: DepartureHour, now: number): De
   const rainHits = segments.filter((s) => s.precip != null && s.precip > 0.1).length;
   const rainChance = Math.round((rainHits / Math.max(1, segments.length)) * 100);
   return {
-    label: routeHourKey(start, offset).slice(5, 10) + " · " + formatClock(time.hour, time.minute),
+    label,
     hour: time.hour,
     minute: time.minute,
     worstVisM,
@@ -100,7 +134,7 @@ export function formatClock(hour: number, minute: number): string {
 }
 
 export function formatVis(m: number | null): string {
-  if (m == null) return "—";
+  if (m == null || !Number.isFinite(m)) return "—";
   if (m >= 1000) return `${(m / 1000).toFixed(1)} km`;
   return `${Math.round(m)} m`;
 }

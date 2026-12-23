@@ -7,6 +7,11 @@ const HAZARD: Record<string, string> = {
   ped: "Possible pedestrian ahead.",
   closing: "Possible vehicle ahead.",
   glare: "Possible glare.",
+  lightPattern: "Possible light pattern ahead.",
+  brightPattern: "Possible bright light pattern ahead.",
+  figure: "Possible figure ahead.",
+  figureLeft: "Possible figure on left.",
+  animal: "Possible animal ahead.",
 };
 
 function phrase(key: string): string {
@@ -15,17 +20,28 @@ function phrase(key: string): string {
 
 export class VoiceCopilot {
   enabled = false;
+  /** True in demo/simulation: voice alerts are hard-off, whatever toggles say. */
+  suppressed = false;
   private lastAt = 0;
   private lastPhrase = "";
   private cooldown = 9000;
 
   setEnabled(on: boolean): void {
+    if (on && this.suppressed) return; // simulation: voice stays off
     this.enabled = on;
     if (!on) this.cancel();
   }
 
+  setSuppressed(on: boolean): void {
+    this.suppressed = on;
+    if (on) {
+      this.enabled = false;
+      this.cancel();
+    }
+  }
+
   speak(text: string, force = false): void {
-    if (!this.enabled || !text) return;
+    if (this.suppressed || !this.enabled || !text) return;
     if (!("speechSynthesis" in window)) return;
     const now = performance.now();
     if (!force && text === this.lastPhrase && now - this.lastAt < this.cooldown) return;
@@ -59,13 +75,16 @@ export function phraseFor(opts: {
   prevCondition: string;
   alerts: string[];
 }): string | null {
-  if (opts.alerts.includes("BRAKE LIGHTS AHEAD")) return phrase("brake");
-  if (opts.alerts.some((a) => a.startsWith("PEDESTRIAN"))) {
-    const left = opts.alerts.some((a) => a.includes("LEFT"));
-    return left ? phrase("pedLeft") : phrase("ped");
-  }
-  if (opts.alerts.includes("VEHICLE CLOSING")) return phrase("closing");
-  if (opts.alerts.includes("ONCOMING GLARE")) return phrase("glare");
+  const has = (frag: string) => opts.alerts.some((a) => a.includes(frag));
+  // Alerts arrive qualified ("POSSIBLE ..."); CV patterns stay patterns.
+  if (has("FIGURE PATTERN")) return has("FIGURE PATTERN LEFT") ? phrase("figureLeft") : phrase("figure");
+  if (has("PEDESTRIAN")) return has("PEDESTRIAN LEFT") ? phrase("pedLeft") : phrase("ped");
+  if (has("BRIGHT LIGHT PATTERN")) return phrase("brightPattern");
+  if (has("ONCOMING GLARE")) return phrase("glare");
+  if (has("BRAKE LIGHTS")) return phrase("brake");
+  if (has("LIGHT PATTERN")) return phrase("lightPattern");
+  if (has("VEHICLE CLOSING")) return phrase("closing");
+  if (has("ANIMAL")) return phrase("animal");
   return null;
 }
 

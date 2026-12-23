@@ -17,7 +17,7 @@ const hours = Array.from({length: 8}, (_, i) => ({
 }));
 const intel = { fetchedAt: now, utcOffsetSeconds: 0, distanceKm: 30, durationMin: 30, segments: [{km: 0, hours}] };
 assert.equal(predictFog(null, false).kind, "unknown");
-assert.match(predictFog(null, true).label, /Demo/);
+assert.match(predictFog(null, true).label, /SIMULATED/);
 assert.equal(predictFog(intel, false, now).minutes, 10);
 assert.equal(refreshRouteNow(intel, now + 3600000).segments[0].visibilityM, null);
 const times = [5, 6].map(hour => ({hour, minute: 0}));
@@ -64,6 +64,17 @@ await request;
 assert.equal(route.reading.status,"idle");
 console.log("Forecast, planner, GPS, camera cancellation and route checks passed");
 const {contrastWindow} = await import("../src/gl/contrast.ts");
+const {autoTarget} = await import("../src/presets.ts");
+// Real night-fog video regression: dark road band must still stretch,
+// and Auto must dehaze hard with edge accent at high haze / low luma.
+{
+  const darkHist = new Uint32Array(64); darkHist[8] = 500; darkHist[12] = 500;
+  assert.ok(contrastWindow(darkHist)[1] > 1.8, "dark narrow histogram stretches");
+  const nf = autoTarget(0.65, 0.16, 0.05, 1);
+  assert.ok(nf.dehaze > 0.7 && nf.edge > 0.15 && nf.shadow < 0.35, "night-fog auto tune");
+  const day = autoTarget(0.1, 0.55, 0.05, 1);
+  assert.ok(day.dehaze < 0.35 && day.edge === 0, "clear day stays gentle");
+}
 const hist = new Uint32Array(64);
 hist[45] = 100;
 assert.equal(contrastWindow(hist)[1], 1);

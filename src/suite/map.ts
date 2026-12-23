@@ -17,6 +17,8 @@ const TILE_HOSTS = [
   "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   "https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
 ];
+/** Shown in the legend and fog popups so sample circles are not read as measured fog. */
+const FOG_SAMPLE_NOTE = "Forecast sample (hourly model), not measured fog extent";
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
 export class WeatherMap {
@@ -48,7 +50,7 @@ export class WeatherMap {
         zoomControl: true,
         attributionControl: true,
         preferCanvas: true,
-      }).setView([12.88, 78.15], 8);
+      }).setView([20.5937, 78.9629], 5); // Neutral empty state until a route is chosen.
       this.map.createPane("baseTiles");
       const basePane = this.map.getPane("baseTiles");
       if (basePane) {
@@ -63,6 +65,7 @@ export class WeatherMap {
       this.routeLayer = L.layerGroup().addTo(this.map);
       this.fogLayer = L.layerGroup().addTo(this.map);
       this.reportLayer = L.layerGroup().addTo(this.map);
+      this.addFogLegend();
       if (this.layers.rain) await this.enableRain();
     } catch {
       this.showFallback(t("mapOffline"));
@@ -121,17 +124,23 @@ export class WeatherMap {
           fillOpacity: 0.95,
           weight: 2,
         });
-        marker.bindPopup(popupHtml(seg));
+        marker.bindPopup(popupHtml(seg, intel.fallback));
         marker.addTo(this.routeLayer!);
         this.markers.set(Math.round(seg.km * 10), marker);
         if ((seg.visibilityM ?? 9999) < 1000) {
+          // Fixed-radius marker around one hourly forecast sample point;
+          // its size is not the measured extent of any fog bank.
           L.circle([seg.lat, seg.lon], {
             radius: 4500,
             color: "#ef4444",
             fillColor: "#ef4444",
             fillOpacity: 0.16,
             weight: 1,
-          }).addTo(this.fogLayer!);
+          })
+            .bindPopup(
+              `<b>${t("visibilityWord")} ${formatVis(seg.visibilityM)}</b><br>${FOG_SAMPLE_NOTE}.`,
+            )
+            .addTo(this.fogLayer!);
         }
       });
       this.map.fitBounds(L.latLngBounds(latlngs), { padding: [24, 24] });
@@ -159,13 +168,28 @@ export class WeatherMap {
         weight: 2,
       });
       const sev = r.severity === "haze" ? t("lightHaze") : r.severity === "zero" ? t("zeroVis") : r.severity === "rain" ? t("heavyRain") : t("denseFog");
-      marker.bindPopup(`<b>${escapeHtml(r.place)}</b><br>${escapeHtml(sev)}${r.sample ? " · " + t("sample") : ""}`);
+      marker.bindPopup(
+        `<b>${escapeHtml(r.place)}</b><br>${escapeHtml(sev)}${r.sample ? " · " + t("sample") : ""}<br>Personal note — saved on this device only`,
+      );
       marker.addTo(this.reportLayer!);
     });
   }
 
   refreshText(): void {
     if (this.fallback) this.fallback.textContent = t("mapOffline");
+  }
+
+  private addFogLegend(): void {
+    if (!this.map) return;
+    const legend = new L.Control({ position: "bottomleft" });
+    legend.onAdd = () => {
+      const el = L.DomUtil.create("div", "fog-legend");
+      el.textContent = `Red circles: ${FOG_SAMPLE_NOTE}.`;
+      el.style.cssText =
+        "background:rgba(10,18,28,.82);color:#e8f0f7;padding:4px 8px;border-radius:6px;font-size:11px;line-height:1.35;max-width:240px";
+      return el;
+    };
+    legend.addTo(this.map);
   }
 
   private addBase(url: string): void {
@@ -239,8 +263,11 @@ export function visColor(visibilityM: number | null): string {
   return "#ef4444";
 }
 
-function popupHtml(seg: SegmentForecast): string {
-  return `<b>${seg.km.toFixed(1)} km</b><br>${t("visibilityWord")} ${formatVis(seg.visibilityM)}`;
+function popupHtml(seg: SegmentForecast, fallback = false): string {
+  // On a fallback corridor the segment km is internal sample spacing, not a
+  // road position, so it is not shown.
+  const heading = fallback || !Number.isFinite(seg.km) ? "Forecast sample" : `${seg.km.toFixed(1)} km`;
+  return `<b>${heading}</b><br>${t("visibilityWord")} ${formatVis(seg.visibilityM)}<br>${FOG_SAMPLE_NOTE}.`;
 }
 
 function escapeHtml(s: string): string {

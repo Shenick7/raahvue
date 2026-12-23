@@ -4,7 +4,7 @@ import { promptInstall, watchInstall } from "./install";
 import type { WeatherMap } from "./map";
 import { compareDepartures, DEFAULT_DEPARTURES, fogWord, formatVis, type DepartureHour } from "./planner";
 import { predictFog } from "./predict";
-import { addReport, confirmReport, expiryClock, loadReports, type FogReport, type ReportSeverity } from "./reports";
+import { addReport, expiryClock, loadReports, type FogReport, type ReportSeverity } from "./reports";
 import { buildRouteIntel, loadRouteCache, refreshRouteNow, ROUTE_PRESETS, type LatLon, type RouteIntel } from "./routeIntel";
 
 export type AppView = "cockpit" | "route" | "planner" | "reports";
@@ -64,6 +64,8 @@ export class SuiteController {
       const dest = document.getElementById("destInput") as HTMLInputElement;
       origin.value = this.intel.origin.label;
       dest.value = this.intel.destination.label;
+    } else {
+      this.paintEmptyRoute(true);
     }
     this.paintFogCard();
     this.setView("cockpit");
@@ -93,11 +95,12 @@ export class SuiteController {
     }
     if (view === "route") {
       void this.ensureMap();
-      if (!this.intel && !this.loading && !this.failed) void this.runForecast("Ambur", "Bengaluru");
+      // No default route: opening Route must not silently forecast
+      // Ambur -> Bengaluru (or anywhere). Wait for the user to choose.
+      if (!this.intel && !this.loading && !this.failed) this.paintEmptyRoute();
     }
     if (view === "planner") {
-      if (!this.intel && !this.loading && !this.failed) void this.runForecast("Ambur", "Bengaluru").then(() => this.paintPlanner());
-      else this.paintPlanner();
+      this.paintPlanner();
     }
     if (view === "reports") this.renderReports();
     this.paintFogCard();
@@ -127,6 +130,47 @@ export class SuiteController {
   nextClearLabel(): string {
     if (!this.intel) return "";
     return this.intel.nextClearLabel;
+  }
+
+  /**
+   * Empty state, no forecast. At boot the inputs are blanked (overriding any
+   * HTML defaults); on later visits anything the user typed is kept.
+   */
+  private paintEmptyRoute(clearInputs = false): void {
+    const origin = document.getElementById("originInput") as HTMLInputElement | null;
+    const dest = document.getElementById("destInput") as HTMLInputElement | null;
+    if (clearInputs) {
+      if (origin) {
+        origin.value = "";
+        origin.placeholder = "Enter origin";
+      }
+      if (dest) {
+        dest.value = "";
+        dest.placeholder = "Enter destination";
+      }
+    }
+    const status = document.getElementById("routeStatus");
+    if (status && !origin?.value.trim() && !dest?.value.trim()) {
+      status.textContent = "Choose an origin and destination, or pick an example route below.";
+    }
+    const next = document.getElementById("nextClear");
+    if (next) next.textContent = `${t("nextClear")}: —`;
+    document.getElementById("segmentList")?.replaceChildren();
+  }
+
+  /** Returns trimmed origin/destination, or prompts and returns null. */
+  private requireRouteInputs(): { origin: string; dest: string } | null {
+    const originEl = document.getElementById("originInput") as HTMLInputElement | null;
+    const destEl = document.getElementById("destInput") as HTMLInputElement | null;
+    const origin = originEl?.value.trim() || "";
+    const dest = destEl?.value.trim() || "";
+    if (origin && dest) return { origin, dest };
+    const msg = "Enter both origin and destination, or pick an example route.";
+    const status = document.getElementById("routeStatus");
+    if (status) status.textContent = msg;
+    this.hooks.toast(msg);
+    (origin ? destEl : originEl)?.focus();
+    return null;
   }
 
   private bindChrome(): void {
@@ -166,9 +210,8 @@ export class SuiteController {
 
   private bindRoute(): void {
     document.getElementById("btnForecast")?.addEventListener("click", () => {
-      const origin = (document.getElementById("originInput") as HTMLInputElement | null)?.value || "Ambur";
-      const dest = (document.getElementById("destInput") as HTMLInputElement | null)?.value || "Bengaluru";
-      void this.runForecast(origin, dest);
+      const inputs = this.requireRouteInputs();
+      if (inputs) void this.runForecast(inputs.origin, inputs.dest);
     });
     document.getElementById("btnGpsOrigin")?.addEventListener("click", () => this.useGpsOrigin());
     const presets = document.getElementById("routePresets");
@@ -179,7 +222,7 @@ export class SuiteController {
         b.type = "button";
         b.className = "chip";
         b.dataset.testid = "preset-" + p.id;
-        b.textContent = `${p.origin} → ${p.destination}`;
+        b.textContent = `Example: ${p.origin} → ${p.destination}`;
         b.addEventListener("click", () => {
           const o = document.getElementById("originInput") as HTMLInputElement | null;
           const d = document.getElementById("destInput") as HTMLInputElement | null;
@@ -250,7 +293,24 @@ export class SuiteController {
   private paintRoute(intel: RouteIntel): void {
     const status = document.getElementById("routeStatus");
     if (status) {
-      status.textContent = `${intel.origin.label} → ${intel.destination.label} · ${intel.weatherOffline ? "Offline · " : ""}${new Date(intel.fetchedAt).toLocaleTimeString()} · ${intel.distanceKm.toFixed(0)} km · ${Math.round(intel.durationMin)} min${intel.fallback ? " · " + t("routeFallback") : ""}`;
+      const parts = [
+        `${intel.origin.label} → ${intel.destination.label}`,
+        ...(intel.weatherOffline ? ["Offline"] : []),
+        new Date(intel.fetchedAt).toLocaleTimeString(),
+      ];
+      if (intel.fallback) {
+        // Approx. corridor only: no road km/min exist, so none are shown.
+        parts.push("Approx. corridor — routing unavailable, so distance and duration are not shown");
+      } else {
+        if (intel.distanceKm != null && Number.isFinite(intel.distanceKm) && intel.distanceKm > 0) {
+          parts.push(`${intel.distanceKm.toFixed(0)} km`);
+        }
+        if (intel.durationMin != null && Number.isFinite(intel.durationMin) && intel.durationMin > 0) {
+          parts.push(`${Math.round(intel.durationMin)} min`);
+        }
+      }
+      if (intel.geocodeNote) parts.push(intel.geocodeNote);
+      status.textContent = parts.join(" · ");
     }
     const next = document.getElementById("nextClear");
     if (intel.weatherOffline || intel.fallback) intel.nextClearLabel = "Unavailable";
@@ -258,10 +318,13 @@ export class SuiteController {
     const list = document.getElementById("segmentList");
     if (list) {
       list.innerHTML = intel.segments
-        .map((s) => {
+        .map((s, i) => {
           const vis = formatVis(s.visibilityM);
           const fog = (s.visibilityM ?? 9999) < 1000 ? " fog" : "";
-          return `<li class="seg${fog}" data-km="${s.km}" data-testid="segment-${Math.round(s.km)}" role="button" tabindex="0"><b>${s.km.toFixed(0)} km</b><span>${vis}</span></li>`;
+          // Fallback segment km is internal sample spacing, not a road
+          // position: label samples by number instead of inventing km.
+          const label = intel.fallback || !Number.isFinite(s.km) ? `Sample ${i + 1}` : `${s.km.toFixed(0)} km`;
+          return `<li class="seg${fog}" data-km="${s.km}" data-testid="segment-${Math.round(s.km)}" role="button" tabindex="0"><b>${label}</b><span>${vis}</span></li>`;
         })
         .join("");
     }
@@ -286,7 +349,9 @@ export class SuiteController {
     const host = document.getElementById("plannerCards");
     if (!host) return;
     if (!this.intel) {
-      host.textContent = this.loading ? t("loadingRoute") : "Choose a route and retry the forecast.";
+      host.textContent = this.loading
+        ? t("loadingRoute")
+        : "Choose a route first: open Route, enter an origin and destination (or pick an example route), then compare departure times.";
       return;
     }
     const plans = compareDepartures(this.intel, this.departures);
@@ -299,8 +364,8 @@ export class SuiteController {
         (p) => `<article class="plan-card${p.best ? " best" : ""}" data-testid="plan-${p.hour}">
           <h3>${p.label}${p.best ? ` · ${t("bestWindow")}` : ""}</h3>
           <p>${t("worstVis")}: <b>${formatVis(p.worstVisM)}</b></p>
-          <p>${t("fogRisk")}: <b>${p.fogRisk}%</b></p>
-          <p>${t("rainChance")}: <b>${p.rainChance}%</b></p>
+          <p>${t("fogRisk")}: <b>${p.fogRisk ?? "—"}% of samples</b></p>
+          <p>${t("rainChance")}: <b>${p.rainChance ?? "—"}% of samples</b></p>
           <ol>${p.segments.map((s) => `<li>${s.km.toFixed(0)} km · ${formatVis(s.visibilityM)}${s.foggy ? " · " + fogWord() : ""}</li>`).join("")}</ol>
         </article>`,
       )
@@ -322,7 +387,7 @@ export class SuiteController {
     }
     reports.forEach((r) => {
       const line = host.querySelector(`[data-testid="report-${CSS.escape(r.id)}"] [data-expiry]`);
-      if (line) line.textContent = `${t("expiresIn")} ${expiryClock(r)} · ${t("confirmedBy", { n: r.confirms })}`;
+      if (line) line.textContent = `${t("expiresIn")} ${expiryClock(r)} · Saved on this device only`;
     });
   }
 
@@ -330,14 +395,10 @@ export class SuiteController {
     const host = document.getElementById("reportList");
     if (!host) return;
     const reports = loadReports();
+    // Personal notes only: no confirm button — nobody else can see a note,
+    // so a confirmation count would only ever be the author confirming
+    // their own note.
     host.innerHTML = reports.map((r) => reportCard(r)).join("") || `<p class="fine">${t("noReports")}</p>`;
-    host.querySelectorAll<HTMLButtonElement>("[data-confirm]").forEach((b) => {
-      b.addEventListener("click", () => {
-        confirmReport(b.dataset.confirm || "");
-        this.renderReports();
-        this.map?.drawReports(loadReports());
-      });
-    });
     this.map?.drawReports(reports);
   }
 
@@ -357,7 +418,7 @@ export class SuiteController {
       lon: lonRaw ? Number(lonRaw) : null,
     });
     this.renderReports();
-    this.hooks.toast(t("submitReport"));
+    this.hooks.toast("Saved on this device only.");
   }
 
   private fillReportGps(): void {
@@ -380,6 +441,16 @@ export class SuiteController {
   }
 
   private useGpsOrigin(): void {
+    const destEl = document.getElementById("destInput") as HTMLInputElement | null;
+    const dest = destEl?.value.trim() || "";
+    if (!dest) {
+      const msg = "Enter a destination first, or pick an example route.";
+      const status = document.getElementById("routeStatus");
+      if (status) status.textContent = msg;
+      this.hooks.toast(msg);
+      destEl?.focus();
+      return;
+    }
     if (!navigator.geolocation) {
       this.hooks.toast(t("gpsUnavailable"));
       return;
@@ -391,8 +462,8 @@ export class SuiteController {
           lat: Math.round(pos.coords.latitude * 100) / 100,
           lon: Math.round(pos.coords.longitude * 100) / 100,
           label: t("myGps"),
+          source: "gps",
         };
-        const dest = (document.getElementById("destInput") as HTMLInputElement | null)?.value || "Bengaluru";
         void this.runForecast("GPS", dest, origin);
       },
       () => this.hooks.toast(t("gpsUnavailable")),
@@ -437,6 +508,7 @@ export class SuiteController {
   }
 
   private announceRoute(intel: RouteIntel): void {
+    if (intel.fallback || intel.distanceKm == null) return;
     const fog = intel.segments.find((s) => (s.visibilityM ?? 9999) < 1000);
     if (!fog) return;
     if (this.lastSpokenKm != null && Math.abs(this.lastSpokenKm - fog.km) < 1) return;
@@ -460,8 +532,7 @@ function reportCard(r: FogReport): string {
   return `<article class="report-card" data-testid="report-${r.id}">
     <header><b>${escapeHtml(r.place)}</b>${r.sample ? `<span class="sample">${t("sample")}</span>` : ""}</header>
     <p>${escapeHtml(sev)}${note ? " · " + escapeHtml(note) : ""}</p>
-    <p class="fine" data-expiry="${r.expiresAt}">${t("expiresIn")} ${expiryClock(r)} · ${t("confirmedBy", { n: r.confirms })}</p>
-    <button type="button" class="chip" data-confirm="${r.id}" data-testid="confirm-${r.id}">${t("stillFoggy")}</button>
+    <p class="fine" data-expiry="${r.expiresAt}">${t("expiresIn")} ${expiryClock(r)} · Saved on this device only</p>
   </article>`;
 }
 

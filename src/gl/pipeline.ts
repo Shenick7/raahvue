@@ -233,18 +233,28 @@ export class FogPipeline implements FramePipeline {
     const gl = this.gl;
     this.target(B.stats);
     gl.readPixels(0, 0, STATS_W, STATS_H, gl.RGBA, gl.UNSIGNED_BYTE, this.statsPix);
-    const n = STATS_W * STATS_H;
+    // Road-band stats only (image y 20-55%, x 10-90%): full-frame stats
+    // are diluted by dashboard/sky — real night-fog video read haze
+    // 0.25-0.37 full-frame vs 0.46-0.78 on the road, so Auto barely
+    // dehazed. readPixels rows run bottom-up, hence 45-80% here.
     const hist = new Uint32Array(64);
     let lumaSum = 0;
     let darkSum = 0;
     let hi = 0;
-    const lumas = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
+    const lumas = new Float32Array(STATS_W * STATS_H);
+    const pixIdx = new Int32Array(STATS_W * STATS_H);
+    let n = 0;
+    for (let i = 0; i < STATS_W * STATS_H; i++) {
+      const row = Math.floor(i / STATS_W) / STATS_H;
+      const col = (i % STATS_W) / STATS_W;
+      if (row < 0.45 || row > 0.8 || col < 0.1 || col > 0.9) continue;
       const r = this.statsPix[i * 4] / 255;
       const g = this.statsPix[i * 4 + 1] / 255;
       const b = this.statsPix[i * 4 + 2] / 255;
       const y = 0.299 * r + 0.587 * g + 0.114 * b;
-      lumas[i] = y;
+      lumas[n] = y;
+      pixIdx[n] = i;
+      n++;
       lumaSum += y;
       darkSum += Math.min(r, g, b);
       if (y > 0.86) hi++;
@@ -261,9 +271,10 @@ export class FogPipeline implements FramePipeline {
     let ar = 0, ag = 0, ab = 0, count = 0;
     for (let k = 0; k < top; k++) {
       const i = order[k];
-      const r = this.statsPix[i * 4] / 255;
-      const g = this.statsPix[i * 4 + 1] / 255;
-      const b = this.statsPix[i * 4 + 2] / 255;
+      const px = pixIdx[i] * 4;
+      const r = this.statsPix[px] / 255;
+      const g = this.statsPix[px + 1] / 255;
+      const b = this.statsPix[px + 2] / 255;
       const mn = Math.min(r, g, b);
       if (mn < 0.18 && k > top * 0.4) continue;
       ar += r;
@@ -275,9 +286,10 @@ export class FogPipeline implements FramePipeline {
       ar = ag = ab = 0;
       for (let k = 0; k < top; k++) {
         const i = order[k];
-        ar += this.statsPix[i * 4] / 255;
-        ag += this.statsPix[i * 4 + 1] / 255;
-        ab += this.statsPix[i * 4 + 2] / 255;
+        const px = pixIdx[i] * 4;
+        ar += this.statsPix[px] / 255;
+        ag += this.statsPix[px + 1] / 255;
+        ab += this.statsPix[px + 2] / 255;
       }
       count = top;
     }

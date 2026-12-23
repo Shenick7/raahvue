@@ -8,10 +8,7 @@ export interface FogPrediction {
 }
 
 export function predictFog(intel: RouteIntel | null, demo: boolean, now = Date.now()): FogPrediction {
-  if (demo) {
-    const sample = demoPrediction(now);
-    return { ...sample, label: t("demoTag") + " · " + sample.label };
-  }
+  if (demo) return demoPrediction(now); // already SIMULATED-labelled
   if (!intel) return { ...unavailable(), label: t("noForecast") };
   if (intel.weatherOffline) return unavailable();
   const hours = intel.segments[0]?.hours ?? [];
@@ -41,11 +38,12 @@ export function predictFromHours(hours: HourSample[], now = Date.now(), offsetSe
 
 export function demoPrediction(now = Date.now()): FogPrediction {
   const cycle = Math.floor(now / 1000) % 180;
+  const sim = (label: string) => "SIMULATED · ~sim " + label;
   if (cycle < 90) {
     const left = 35 - Math.floor((cycle / 90) * 20);
-    return { label: t("deteriorate", { min: Math.max(8, left) }), kind: "deteriorate", minutes: left };
+    return { label: sim(t("deteriorate", { min: Math.max(8, left) })), kind: "deteriorate", minutes: left };
   }
-  return { label: t("clearing", { text: "1h 15m" }), kind: "clearing", minutes: 75 };
+  return { label: sim(t("clearing", { text: "1h 15m" })), kind: "clearing", minutes: 75 };
 }
 
 function unavailable(): FogPrediction {

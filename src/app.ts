@@ -202,6 +202,13 @@ export async function boot(): Promise<void> {
     bumpIdle();
   };
   const toggleVoice = () => {
+    if (source?.kind === "demo") {
+      voice.setSuppressed(true);
+      toast("Voice alerts off in simulation");
+      syncUi();
+      bumpIdle();
+      return;
+    }
     voice.setEnabled(!voice.enabled);
     if (voice.enabled) voice.speak(voiceOnPhrase(), true);
     syncUi();
@@ -232,7 +239,7 @@ export async function boot(): Promise<void> {
   $("btnRouteDesk").addEventListener("click", () => toggleRoute());
   $("routePill").addEventListener("click", () => {
     if (source?.kind === "demo") {
-      toast(route.reading.label || t("routeAhead"));
+      toast("SIMULATED · ~sim " + (route.reading.label || t("routeAhead")));
       bumpIdle();
       return;
     }
@@ -343,7 +350,7 @@ export async function boot(): Promise<void> {
       $("alertBanner").classList.add("hidden");
       $("condLabel").textContent = "Waiting for video";
       $("visLabel").textContent = "";
-      drawOverlay(ar, canvas, [], { hazards: false, lanes: false, hud });
+      drawOverlay(ar, canvas, [], { hazards: false, lanes: false, hud, demo: source.kind === "demo" });
       return;
     }
     fpsCount++;
@@ -366,7 +373,7 @@ export async function boot(): Promise<void> {
       updateTelemetry();
       maybeSpeak();
     }
-    drawOverlay(ar, canvas, tracks, { hazards, lanes, hud });
+    drawOverlay(ar, canvas, tracks, { hazards, lanes, hud, demo: source.kind === "demo" });
 
     if (now - fpsT >= 500) {
       lastFps = Math.round((fpsCount * 1000) / (now - fpsT));
@@ -403,6 +410,7 @@ export async function boot(): Promise<void> {
     demo.setScene(id);
     demo.tick(performance.now());
     source = demo.asSource();
+    voice.setSuppressed(true); // voice alerts OFF in simulation
     demoT0 = performance.now();
     speed.setDemo(id, 0);
     route.resetDemo();
@@ -438,6 +446,7 @@ export async function boot(): Promise<void> {
     updateCamTools();
     closeSheets();
     suite.onCockpitEnter();
+    syncSimBanner();
     syncUi();
     bumpIdle();
     void acquireWake();
@@ -451,6 +460,48 @@ export async function boot(): Promise<void> {
     suite.onHome();
     releaseWake();
     voice.cancel();
+    syncSimBanner();
+  }
+
+  /** Exit simulation: stop the demo source and return home. */
+  function exitDemo(): void {
+    if (source?.kind !== "demo") return;
+    voice.cancel();
+    goHome(); // stops source, shows landing, hides the SIMULATION banner
+    toast("Simulation ended");
+  }
+
+  /**
+   * Persistent SIMULATION banner. #simBanner / #btnExitDemo live in
+   * index.html (may be absent): wire defensively, re-queried every call so
+   * the banner is re-asserted for as long as a demo source is running.
+   */
+  function syncSimBanner(): void {
+    const demoOn = source?.kind === "demo";
+    voice.setSuppressed(demoOn);
+    const banner = document.getElementById("simBanner");
+    if (banner) {
+      banner.classList.toggle("hidden", !demoOn);
+      if (demoOn) {
+        banner.removeAttribute("hidden");
+        banner.setAttribute("aria-hidden", "false");
+        if (!banner.textContent?.trim()) {
+          banner.textContent = "SIMULATION — demo scene, not live. Speed and route are simulated.";
+        }
+      } else {
+        banner.setAttribute("aria-hidden", "true");
+      }
+    }
+    const btn = document.getElementById("btnExitDemo") as HTMLButtonElement | null;
+    if (btn) {
+      if (!btn.dataset.simWired) {
+        btn.dataset.simWired = "1";
+        btn.addEventListener("click", exitDemo);
+      }
+      // Only toggle the button itself when it sits outside the banner;
+      // inside it, the banner's visibility already governs it.
+      if (!banner || !banner.contains(btn)) btn.classList.toggle("hidden", !demoOn);
+    }
   }
 
   function stopSource(): void {
@@ -469,6 +520,7 @@ export async function boot(): Promise<void> {
     routeOn = false;
     route.setEnabled(false);
     tracks = [];
+    syncSimBanner();
   }
 
   function setPreset(id: PresetId): void {
@@ -574,8 +626,11 @@ export async function boot(): Promise<void> {
     $("btnHazardDesk").classList.toggle("on", hazards);
     $("btnVoice").classList.toggle("on", voice.enabled);
     $("btnVoiceDesk").classList.toggle("on", voice.enabled);
-    $("btnVoice").textContent = voice.enabled ? t("mute") : t("voice");
-    $("btnVoiceDesk").textContent = voice.enabled ? t("mute") : t("voice");
+    const simVoice = source?.kind === "demo";
+    $("btnVoice").textContent = simVoice ? "Voice off · SIM" : voice.enabled ? t("mute") : t("voice");
+    $("btnVoiceDesk").textContent = simVoice ? "Voice off · SIM" : voice.enabled ? t("mute") : t("voice");
+    $("btnVoice").title = simVoice ? "Voice alerts are off in simulation" : "";
+    $("btnVoiceDesk").title = simVoice ? "Voice alerts are off in simulation" : "";
     $("btnHazard").textContent = t("hazard");
     $("btnHazardDesk").textContent = t("hazard");
     $("btnHud").textContent = t("hud");
@@ -595,6 +650,7 @@ export async function boot(): Promise<void> {
     $("compareUi").classList.toggle("hidden", !compare);
     app.classList.toggle("hud", hud);
     app.classList.toggle("route-on", source?.kind === "demo" || routeOn);
+    syncSimBanner();
     updateRoutePill();
     syncSliders();
     placeWipe();
@@ -617,7 +673,7 @@ export async function boot(): Promise<void> {
 
   function toggleRoute(): void {
     if (!source || source.kind === "demo") {
-      toast(t("demoRouteRunning"));
+      toast(source?.kind === "demo" ? "SIMULATED route — not live" : t("demoRouteRunning"));
       bumpIdle();
       return;
     }
@@ -644,7 +700,10 @@ export async function boot(): Promise<void> {
       return;
     }
     const reading = route.reading;
-    pill.textContent = reading.status === "demo" ? "Demo · " + reading.label : reading.label || t("checkingRoute");
+    pill.textContent =
+      reading.status === "demo" || source?.kind === "demo"
+        ? "SIMULATED · ~sim " + reading.label
+        : reading.label || t("checkingRoute");
     pill.classList.toggle("demo", reading.status === "demo");
     pill.classList.toggle("offline", reading.status === "offline");
     pill.classList.toggle("heading", reading.status === "heading");
@@ -659,19 +718,29 @@ export async function boot(): Promise<void> {
   }
 
   function updateTelemetry(): void {
-    const mode = source?.kind === "demo" ? "DEMO" : preset === "off" ? "RAW" : pipeline instanceof BasicPipeline ? "BASIC" : "FILTER";
+    syncSimBanner(); // persistent for the whole simulation
+    const sim = source?.kind === "demo";
+    const mode = sim ? "SIMULATION" : preset === "off" ? "RAW" : pipeline instanceof BasicPipeline ? "BASIC" : "FILTER";
     $("condLabel").textContent = mode;
-    $("visLabel").textContent = hazards ? (copilot.aiStatus === "ml" ? "Objects" : copilot.aiStatus === "loading" ? "Loading…" : "Lights only") : visibility.visibilityLabel;
+    const modelText =
+      copilot.aiStatus === "ml"
+        ? "Object model on (experimental)"
+        : copilot.aiStatus === "loading"
+          ? "Object model loading… light patterns only"
+          : copilot.aiStatus === "offline"
+            ? "Object model offline — light patterns only"
+            : "Light patterns only — no object model";
+    $("visLabel").textContent = hazards ? modelText : visibility.visibilityLabel;
     const spd = speed.speedKmh;
-    $("speedNow").textContent = spd == null ? "GPS" : String(spd);
+    $("speedNow").textContent = spd == null ? (sim ? "~sim --" : "GPS") : sim ? `~sim ${spd}` : String(spd);
     $("speedPill").querySelector<HTMLElement>(".unit")!.hidden = spd == null;
     $("railCond").textContent = mode;
     $("railVis").textContent = visibility.visibilityLabel;
-    $("railSpeed").textContent = `${spd == null ? "--" : spd} km/h`;
-    $("railSafe").textContent = source?.kind === "demo" ? "Simulated speed" : "Camera estimates only";
+    $("railSpeed").textContent = sim ? `~sim ${spd == null ? "--" : spd} km/h (SIMULATED)` : `${spd == null ? "--" : spd} km/h`;
+    $("railSafe").textContent = sim ? "SIMULATED — speed and route are not real" : "Camera estimates only";
     const log = $("hazardLog");
     const rows = hazards
-      ? tracks.map((tr) => displayHazard(tr.alert || tr.label)).filter(Boolean)
+      ? tracks.map((tr) => (sim ? "SIM · " : "") + displayHazard(tr.alert || tr.label)).filter(Boolean)
       : [];
     log.innerHTML = rows.length
       ? rows.slice(0, 6).map((row) => `<li>${row}</li>`).join("")
@@ -679,10 +748,13 @@ export async function boot(): Promise<void> {
     const dot = $("aiDot");
     dot.hidden = !hazards;
     dot.className = "ai-dot " + copilot.aiStatus;
+    dot.title = modelText;
+    dot.setAttribute("aria-label", modelText);
+    dot.dataset.status = copilot.aiStatus;
     const alerts = tracks.map((t) => t.alert).filter((a): a is string => !!a);
     const banner = $("alertBanner");
     if (hazards && alerts.length) {
-      banner.textContent = displayHazard(alerts[0]);
+      banner.textContent = (sim ? "SIMULATION · " : "") + displayHazard(alerts[0]);
       banner.classList.remove("hidden");
     } else {
       banner.classList.add("hidden");
@@ -690,6 +762,7 @@ export async function boot(): Promise<void> {
   }
 
   function maybeSpeak(): void {
+    if (source?.kind === "demo") return; // voice alerts OFF in simulation
     const alerts = tracks.map((t) => t.alert).filter((a): a is string => !!a);
     const phrase = phraseFor({
       condition: visibility.condition,
@@ -888,7 +961,7 @@ export async function boot(): Promise<void> {
         dashcam.start(canvas, () => ({
           speedKmh: speed.speedKmh,
           visibility: visibility.visibilityLabel,
-          condition: source?.kind === "demo" ? "DEMO" : "Image",
+          condition: source?.kind === "demo" ? "SIMULATED" : "Image",
         }));
         $("btnDash").classList.add("on");
         $("btnDashDesk").classList.add("on");
@@ -1059,7 +1132,8 @@ export async function boot(): Promise<void> {
         syncUi();
       },
       setVoice: (on: boolean) => {
-        voice.setEnabled(on);
+        if (source?.kind === "demo") voice.setSuppressed(true);
+        else voice.setEnabled(on);
         syncUi();
       },
       setHud: (on: boolean) => {

@@ -5,7 +5,7 @@ export function drawOverlay(
   canvas: HTMLCanvasElement,
   video: HTMLCanvasElement,
   tracks: Track[],
-  opts: { hazards: boolean; lanes: boolean; hud: boolean },
+  opts: { hazards: boolean; lanes: boolean; hud: boolean; demo?: boolean },
 ): void {
   const stage = video.parentElement ?? video;
   const rect = stage.getBoundingClientRect();
@@ -28,7 +28,7 @@ export function drawOverlay(
   const box = contentBox(video, rect);
   if (opts.lanes) drawLanes(ctx, box, opts.hud);
   if (!opts.hazards) return;
-  for (const tr of tracks) drawBracket(ctx, box, tr, opts.hud, rect.width, rect.height);
+  for (const tr of tracks) drawBracket(ctx, box, tr, opts.hud, rect.width, rect.height, !!opts.demo);
 }
 
 function contentBox(video: HTMLCanvasElement, rect: DOMRect): { x: number; y: number; w: number; h: number } {
@@ -74,6 +74,7 @@ function drawBracket(
   hud: boolean,
   stageW: number,
   stageH: number,
+  demo = false,
 ): void {
   const x = box.x + tr.x * box.w;
   const y = box.y + tr.y * box.h;
@@ -92,7 +93,10 @@ function drawBracket(
   corner(ctx, x + w, y + h, -arm, -arm);
   ctx.shadowBlur = 0;
   ctx.fillStyle = hud ? "rgba(0,0,0,0.78)" : "rgba(0,0,0,0.55)";
-  const label = displayHazard(tr.alert || tr.label);
+  // CV heuristics have no calibrated confidence: never render a % for them
+  // (strip one defensively if a label ever carries it). No % is shown at all.
+  const base = displayHazard(tr.alert || tr.label).replace(/\s*\d+(\.\d+)?%$/, "");
+  const label = demo ? "SIM · " + base : base;
   const viewW = stageW || box.w;
   const viewH = stageH || box.h;
   let fontPx = hud ? 13 : 11;

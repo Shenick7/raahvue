@@ -32,13 +32,14 @@ export class HazardTracker {
         tr.y = mix(tr.y, det.y, a);
         tr.w = mix(tr.w, det.w, a);
         tr.h = mix(tr.h, det.h, a);
-        tr.score = det.score;
+        tr.score = det.source === "cv" ? 0 : det.score;
         tr.label = det.label;
         tr.source = det.source;
         tr.age = 0;
       } else {
         this.tracks.push({
           ...det,
+          score: det.source === "cv" ? 0 : det.score,
           id: this.nextId++,
           proximity: "far",
           closing: false,
@@ -67,11 +68,21 @@ function proximityOf(t: Detection): Proximity {
 
 function alertFor(t: Track): string | null {
   const side = t.x + t.w / 2 < 0.42 ? "LEFT" : t.x + t.w / 2 > 0.58 ? "RIGHT" : "AHEAD";
-  if (t.kind === "person" && t.proximity !== "far") return `PEDESTRIAN ${side}`;
-  if (t.kind === "taillight" && t.proximity !== "far") return "BRAKE LIGHTS AHEAD";
-  if (t.kind === "headlight" && t.proximity !== "far") return "ONCOMING GLARE";
-  if ((t.kind === "vehicle" || t.kind === "bike") && t.closing) return "VEHICLE CLOSING";
-  if (t.kind === "animal" && t.proximity !== "far") return `ANIMAL ${side}`;
+  // Every alert is qualified. CV heuristics only ever claim a pattern,
+  // never a pedestrian, brake lights or high beams as fact.
+  if (t.source === "cv") {
+    if (t.kind === "person" && t.proximity !== "far") return `POSSIBLE FIGURE PATTERN ${side}`;
+    if (t.kind === "taillight" && t.proximity !== "far") return "POSSIBLE LIGHT PATTERN AHEAD";
+    if (t.kind === "headlight" && t.proximity !== "far") return "POSSIBLE BRIGHT LIGHT PATTERN AHEAD";
+    if ((t.kind === "vehicle" || t.kind === "bike") && t.closing) return "POSSIBLE LIGHT PATTERN CLOSING";
+    if (t.kind === "animal" && t.proximity !== "far") return `POSSIBLE FIGURE PATTERN ${side}`;
+    return null;
+  }
+  if (t.kind === "person" && t.proximity !== "far") return `POSSIBLE PEDESTRIAN ${side}`;
+  if (t.kind === "taillight" && t.proximity !== "far") return "POSSIBLE BRAKE LIGHTS AHEAD";
+  if (t.kind === "headlight" && t.proximity !== "far") return "POSSIBLE ONCOMING GLARE";
+  if ((t.kind === "vehicle" || t.kind === "bike") && t.closing) return "POSSIBLE VEHICLE CLOSING";
+  if (t.kind === "animal" && t.proximity !== "far") return `POSSIBLE ANIMAL ${side}`;
   return null;
 }
 

@@ -180,7 +180,7 @@ void main(){
   // A bounded shadow lift leaves black pixels black.
   Yo += p_shadow * 0.52 * Yo * (1.0 - Yo) * (1.0 - Yo);
   // Smooth shoulder, positive slope even at full glare reduction.
-  Yo -= p_glare * 0.105 * Yo * Yo * Yo;
+  Yo -= p_glare * 0.16 * Yo * Yo * Yo;
   if (p_sharp > 0.001) {
     float hp = Y - 0.25 * (L(vec2(1.0, 0.0)) + L(vec2(-1.0, 0.0)) + L(vec2(0.0, 1.0)) + L(vec2(0.0, -1.0)));
     Yo += p_sharp * clamp(hp, -0.035, 0.035) * lit;
@@ -197,7 +197,7 @@ void main(){
   // Stretch narrow histograms without pushing the tails to white or black.
   float strength = smoothstep(1.0, 2.6, uWindow.y) * p_omega;
   float x = (Y - uWindow.x) * uWindow.y;
-  float stretch = 0.48 + x / sqrt(1.0 + 4.5 * x * x);
+  float stretch = 0.38 + x / sqrt(1.0 + 4.5 * x * x);
   Yo = mix(Yo, stretch, strength * 0.84);
   // Add the same delta to all channels. Preserve signal colours and
   // prevent one channel clipping before the others.
@@ -213,7 +213,7 @@ void main(){
     float gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
     float gy = (tl + 2.0 * tc + tr) - (bl + 2.0 * bc + br);
     float mag = length(vec2(gx, gy)) * g;
-    float e = smoothstep(0.14, 0.42, mag) * lit;
+    float e = smoothstep(0.07, 0.30, mag) * lit;
     K = mix(K, vec3(1.0, 0.82, 0.15), e * p_edge);
   }
 

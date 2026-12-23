@@ -48,16 +48,18 @@ export function detectHazardsCv(img: ImageData): Detection[] {
       : [];
   const figures = verticalFigures(img);
   const out: Detection[] = [];
-  pairLights(red, "taillight", "BRAKE LIGHTS", out);
-  pairLights(white, "headlight", "HIGH BEAMS", out);
+  // Heuristic light/figure patterns only: never state a vehicle part or a
+  // person as fact, and never attach an invented confidence score.
+  pairLights(red, "taillight", "POSSIBLE LIGHT PATTERN — RED", out);
+  pairLights(white, "headlight", "POSSIBLE LIGHT PATTERN — BRIGHT", out);
   for (const f of figures) {
     out.push({
       x: f.x / AW,
       y: f.y / AH,
       w: f.w / AW,
       h: f.h / AH,
-      label: "PEDESTRIAN",
-      score: 0.62,
+      label: "POSSIBLE FIGURE PATTERN",
+      score: 0, // uncalibrated heuristic: no confidence value
       kind: "person",
       source: "cv",
     });
@@ -104,7 +106,7 @@ function pairLights(list: Blob[], kind: Detection["kind"], label: string, out: D
       w: clamp01((x1 - x0 + padX * 2) / AW),
       h: clamp01((y1 - y0 + padY) / AH),
       label,
-      score: 0.78,
+      score: 0, // uncalibrated heuristic: no confidence value
       kind,
       source: "cv",
     });
@@ -199,7 +201,7 @@ function meanLuma(img: ImageData): number {
 }
 
 function nms(dets: Detection[], limit: number): Detection[] {
-  const sorted = [...dets].sort((a, b) => b.score - a.score || b.h - a.h);
+  const sorted = [...dets].sort((a, b) => b.h - a.h);
   const kept: Detection[] = [];
   for (const d of sorted) {
     if (kept.some((k) => iou(k, d) > 0.35)) continue;

@@ -1,5 +1,10 @@
 export type ReportSeverity = "haze" | "fog" | "zero" | "rain";
 
+/**
+ * A personal road note stored only in this browser (localStorage).
+ * Notes are never shared with other users, so there is no confirmation
+ * count and no way for anyone — including the author — to "confirm" one.
+ */
 export interface FogReport {
   id: string;
   place: string;
@@ -9,11 +14,13 @@ export interface FogReport {
   note: string;
   createdAt: number;
   expiresAt: number;
-  confirms: number;
   sample: boolean;
 }
 
 const KEY = "clearlane.reports.v1";
+
+/** Shape written by older versions, which carried a self-confirm count. */
+type StoredReport = FogReport & { confirms?: unknown };
 
 export function loadReports(now = Date.now()): FogReport[] {
   const stored = read();
@@ -40,17 +47,9 @@ export function addReport(input: {
     note: input.note.trim().slice(0, 140),
     createdAt: now,
     expiresAt: now + input.ttlMin * 60 * 1000,
-    confirms: 0,
     sample: false,
   };
   const next = [report, ...loadReports(now)];
-  write(next);
-  return next;
-}
-
-export function confirmReport(id: string): FogReport[] {
-  const now = Date.now();
-  const next = loadReports(now).map((r) => (r.id === id ? { ...r, confirms: r.confirms + 1 } : r));
   write(next);
   return next;
 }
@@ -69,7 +68,20 @@ export function expiryClock(report: FogReport, now = Date.now()): string {
 function read(): FogReport[] {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as FogReport[]) : [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    // Backward compatibility: old records may carry a `confirms` count from
+    // the removed self-confirm feature. Ignore it and rewrite storage
+    // without it so the count cannot resurface.
+    let migrated = false;
+    const reports = (parsed as StoredReport[]).map((stored) => {
+      const { confirms, ...report } = stored;
+      if (confirms !== undefined) migrated = true;
+      return report;
+    });
+    if (migrated) write(reports);
+    return reports;
   } catch {
     return [];
   }
