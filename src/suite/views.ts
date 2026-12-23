@@ -116,7 +116,9 @@ export class SuiteController {
 
   private bindChrome(): void {
     document.getElementById("btnInstall")?.addEventListener("click", () => void this.install());
-    document.getElementById("btnInstallLand")?.addEventListener("click", () => void this.install());
+    document.getElementById("btnIosGuideClose")?.addEventListener("click", () => {
+      document.getElementById("iosGuide")?.classList.add("hidden");
+    });
     document.getElementById("btnInfoChrome")?.addEventListener("click", () => this.hooks.openInfo());
     document.getElementById("btnViews")?.addEventListener("click", () => this.setView("route"));
     document.querySelectorAll<HTMLButtonElement>("button[data-view]").forEach((b) => {
@@ -135,13 +137,13 @@ export class SuiteController {
       guide?.classList.add("hidden");
       return;
     }
-    const key = result === "ios" ? "iosInstall" : result === "android" ? "androidInstall" : "manualInstall";
-    if (guide) {
-      guide.dataset.i18n = key;
-      guide.textContent = t(key);
-      guide.classList.remove("hidden");
+    if (result === "ios") {
+      const copy = guide?.querySelector("p");
+      if (copy) copy.textContent = t("iosInstall");
+      guide?.classList.remove("hidden");
+      return;
     }
-    this.hooks.toast(t(key));
+    this.hooks.toast(t(result === "android" ? "androidInstall" : "manualInstall"));
   }
 
   private bindRoute(): void {

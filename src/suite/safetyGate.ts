@@ -32,7 +32,7 @@ export function mountSafetyGate(): void {
 export function mountEyesGuides(): void {
   const template = document.getElementById("eyesTemplate");
   if (!(template instanceof HTMLTemplateElement)) return;
-  for (const id of ["eyesLand", "eyesAbout"]) {
+  for (const id of ["eyesLand"]) {
     const host = document.getElementById(id);
     if (!host || host.childElementCount) continue;
     host.appendChild(template.content.cloneNode(true));
