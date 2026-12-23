@@ -116,13 +116,8 @@ uniform sampler2D uRaw;
 uniform sampler2D uMean;
 uniform sampler2D uDev;
 uniform vec2 uTs;
-uniform vec3 uAir;
-uniform float uA;
 uniform float p_omega;
 uniform float p_cgain;
-uniform float p_flat;
-uniform float p_expo;
-uniform float p_gam;
 uniform float p_dn;
 uniform float p_edge;
 uniform float p_mono;
@@ -166,58 +161,50 @@ void main(){
       texture2D(uAcc, v + vec2(-1.0, 1.0) * uTs).rgb +
       texture2D(uAcc, v + vec2( 1.0,-1.0) * uTs).rgb +
       texture2D(uAcc, v + vec2(-1.0,-1.0) * uTs).rgb;
-    I = mix(raw, n / 8.0, clamp(p_dn * 0.85, 0.0, 0.82));
+    I = mix(raw, n / 8.0, clamp(p_dn * 0.46, 0.0, 0.82));
   }
 
+  // Keep luminance ordered through headlight glare. A peak-dependent
+  // divisor used to invert bright lane paint and streetlamp cores.
   vec4 m = texture2D(uMean, v);
-  float dark = m.r;
-  float mean = m.g;
-  float dev = texture2D(uDev, v).r / 4.0;
-  float A = max(uA, 0.12);
-  float t = clamp(1.0 - p_omega * dark / A, 0.16, 1.0);
-
-  vec3 J = (I - uAir) / t + uAir;
-  J = clamp(mix(I, J, 0.9), 0.0, 1.25);
   float Y = lum(I);
-  float Jy = mix(Y, (Y - A) / t + A, 0.9);
-  float mJ = mix(mean, (mean - A) / t + A, 0.9);
-  float dJ = dev / t;
-  float lit = smoothstep(0.02, 0.12, mean);
-  float detail = smoothstep(0.012, 0.07, dJ);
-  float g = mix(1.0, p_cgain, detail * lit);
-  float mOut = mix(mJ, 0.44, p_flat * lit * 0.55);
-  float Yo = mOut + (Jy - mJ) * g;
-
-  float sh = p_shadow * (1.0 - smoothstep(0.0, 0.46, Yo));
-  Yo = Yo + sh * (0.40 - Yo) * 0.92;
-
-  float hi = smoothstep(0.52, 0.96, Yo);
-  Yo = mix(Yo, 0.54 + (Yo - 0.54) / (1.0 + p_glare * 3.4), hi * p_glare);
-  float wet = smoothstep(0.18, 0.62, Yo) * (1.0 - hi);
-  Yo = mix(Yo, Yo * (1.0 + 0.18 * p_glare), wet * step(0.7, p_glare));
-
+  float mean = m.g;
+  float dev = texture2D(uDev, v).r * 0.25;
+  float lit = smoothstep(0.025, 0.18, mean);
+  float g = 1.0 + (p_cgain - 1.0) * 0.34;
+  float detail = Y - mean;
+  float headroom = max(0.0, min(Y, 1.0 - Y));
+  float local = detail / (1.0 + 12.0 * abs(detail) + 5.0 * dev);
+  float amount = lit * (0.65 * p_omega + 0.82 * (g - 1.0));
+  float Yo = Y + clamp(local * amount, -0.50 * headroom, 0.50 * headroom);
+  // A bounded shadow lift leaves black pixels black.
+  Yo += p_shadow * 0.52 * Yo * (1.0 - Yo) * (1.0 - Yo);
+  // Smooth shoulder, positive slope even at full glare reduction.
+  Yo -= p_glare * 0.105 * Yo * Yo * Yo;
   if (p_sharp > 0.001) {
     float hp = Y - 0.25 * (L(vec2(1.0, 0.0)) + L(vec2(-1.0, 0.0)) + L(vec2(0.0, 1.0)) + L(vec2(0.0, -1.0)));
-    Yo += p_sharp * hp * 1.85;
+    Yo += p_sharp * clamp(hp, -0.035, 0.035) * lit;
   }
-
-  Yo = clamp(Yo, 0.0, 1.4);
-  float Yj = max(lum(J), 0.02);
-  vec3 chroma = clamp(J / Yj, 0.0, 2.2);
-  vec3 K = Yo * mix(vec3(1.0), chroma, 0.62 * (1.0 - p_mono));
-  K = pow(clamp(K * p_expo, 0.0, 1.0), vec3(p_gam));
-
-  if (p_glare > 0.001) {
-    float peak = max(K.r, max(K.g, K.b));
-    float crush = smoothstep(0.62, 0.98, peak) * p_glare;
-    K = mix(K, K / (1.0 + crush * 2.3), crush);
-  }
-
-  // Blend a bounded, histogram-based stretch into low-contrast frames.
-  // Use the same incoming pixels as the raw view, without inserting detail.
+  // Boost existing mid-scale markings, softly limiting the gain near
+  // lamp cores and very dark regions. No synthetic road geometry.
+  vec2 r = vec2(5.0, 0.0);
+  float surround = 0.25 * (L(r) + L(-r) + L(r.yx) + L(-r.yx));
+  float mid = Y - surround;
+  float edgeWeight = smoothstep(0.005, 0.025, abs(mid));
+  float gain = (0.35 + 0.95 * p_omega + 0.45 * (g - 1.0)) * lit;
+  Yo += clamp(gain * mid * edgeWeight / (1.0 + 10.0 * abs(mid)),
+              -0.32 * headroom, 0.32 * headroom);
+  // Stretch narrow histograms without pushing the tails to white or black.
   float strength = smoothstep(1.0, 2.6, uWindow.y) * p_omega;
-  vec3 stretch = (raw - uWindow.x) * uWindow.y + vec3(0.48);
-  K = mix(K, clamp(stretch, 0.0, 1.0), strength * 0.84);
+  float x = (Y - uWindow.x) * uWindow.y;
+  float stretch = 0.48 + x / sqrt(1.0 + 4.5 * x * x);
+  Yo = mix(Yo, stretch, strength * 0.84);
+  // Add the same delta to all channels. Preserve signal colours and
+  // prevent one channel clipping before the others.
+  float floorRGB = min(I.r, min(I.g, I.b));
+  float peakRGB = max(I.r, max(I.g, I.b));
+  vec3 K = I + vec3(clamp(Yo - Y, -floorRGB, 1.0 - peakRGB));
+  K = mix(K, vec3(lum(K)), p_mono);
   if (p_edge > 0.001) {
     float s = 1.5;
     float tl = L(vec2(-s, s)), tc = L(vec2(0.0, s)), tr = L(vec2(s, s));
@@ -235,9 +222,6 @@ void main(){
     vec3 amber = vec3(1.0, 0.70, 0.22) * (0.35 + 0.85 * Lw);
     K = mix(K, amber, p_warm);
   }
-
-  float dither = fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453);
-  K += (dither - 0.5) * 0.012;
 
   gl_FragColor = vec4(clamp(K, 0.0, 1.0), 1.0);
 }

@@ -72,9 +72,9 @@ export class BasicPipeline implements FramePipeline {
     for (let i = 0; i < 256; i++) {
       const x = i / 255;
       const y = (x - center) * gain + pivot;
-      const lift = params.shadow * 0.13 * (1 - x) ** 2;
-      const glare = params.glare * 0.16 * x ** 4;
-      this.lut[i] = 255 * (0.12 * x + 0.88 * clamp(y + lift - glare, 0, 1));
+      const lift = params.shadow * 0.52 * x * (1 - x) ** 2;
+      const glare = params.glare * 0.105 * x ** 3;
+      this.lut[i] = 255 * (0.32 * (x + lift - glare) + 0.68 * clamp(y + lift - glare, 0, 1));
     }
     const left = compare ? Math.min(w - 1, Math.round(w * split)) : 0;
     const image = ctx.getImageData(left, 0, w - left, h);

@@ -6,7 +6,7 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 
 ## Features
 
-- WebGL2 pipeline with WebGL1 fallback, Dark Channel Prior dehaze, and Smart Auto scene tuning
+- WebGL2 pipeline with WebGL1 fallback, local contrast enhancement, and Smart Auto scene tuning
 - On-device object detection (COCO-SSD, loaded in the background) with a CV fallback that never blocks the app
 - Tail-light / brake-light pair tracking and oncoming high-beam lock, even when the ML model is offline
 - Automotive AR corner brackets with class labels and green / amber / red proximity

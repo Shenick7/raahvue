@@ -204,14 +204,9 @@ export class FogPipeline implements FramePipeline {
     this.bindTex(2, B.mean.t, f.u.uMean);
     this.bindTex(3, B.dev.t, f.u.uDev);
     gl.uniform2f(f.u.uTs, 1 / this.W, 1 / this.H);
-    gl.uniform3f(f.u.uAir, this.air.r, this.air.g, this.air.b);
     gl.uniform2f(f.u.uWindow, ...contrastWindow(this.stats.hist));
-    gl.uniform1f(f.u.uA, this.air.a);
     gl.uniform1f(f.u.p_omega, params.omega);
     gl.uniform1f(f.u.p_cgain, params.cgain);
-    gl.uniform1f(f.u.p_flat, params.flat);
-    gl.uniform1f(f.u.p_expo, params.expo);
-    gl.uniform1f(f.u.p_gam, params.gam);
     gl.uniform1f(f.u.p_dn, params.dn);
     gl.uniform1f(f.u.p_edge, params.edge);
     gl.uniform1f(f.u.p_mono, params.mono);
