@@ -46,10 +46,33 @@ const result=await page.evaluate(async()=>{
   const raw=read();api.setPreset("auto");
   for(let i=0;i<30;i++)await frame();
   const auto=read();
-  return {samples,raw,auto,version:api.getState().gl.version};
+  // A lamp must remain brighter than its halo, even at maximum glare
+  // suppression. Use a fresh source to reset the temporal accumulator.
+  const lamp = document.createElement("canvas");
+  lamp.width=320; lamp.height=180;
+  const paint=lamp.getContext("2d");
+  for (const [radius,level] of [[250,46],[76,145],[42,192],[15,252]]) {
+    paint.fillStyle="rgb("+level+","+level+","+level+")";
+    paint.beginPath();paint.arc(160,90,radius,0,2*Math.PI);paint.fill();
+  }
+  const item = await new Promise(r=>lamp.toBlob(r));
+  const transfer=new DataTransfer();
+  transfer.items.add(new File([item],"lamp.png",{type:"image/png"}));
+  input.files=transfer.files;
+  input.dispatchEvent(new Event("change"));
+  for(let i=0;i<60&&api.getState().source!=="image";i++) await frame();
+  const levels={};
+  for(const mode of ["night","dense","auto"]){
+    api.setPreset(mode);
+    for(let i=0;i<8;i++) await frame();
+    g.drawImage(canvas,0,0,320,180);
+    levels[mode]=[160,189,219,276].map(x=>g.getImageData(x,90,1,1).data[1]);
+  }
+  return {samples,raw,auto,levels,version:api.getState().gl.version};
 });
 console.log("SYNTHETIC",width,JSON.stringify(result));
 if(width===844)assert.equal(result.version,0);
+for (const values of Object.values(result.levels)) assert.ok(values.every((v,i)=>i===0||values[i-1]>v),"Lamp brightness inverted: "+values);
 assert.deepEqual(result.raw,[180,198,180,198]);
 assert.deepEqual(result.samples.slice(0,2),[180,198]);
 assert.ok(result.samples[3]-result.samples[2]>18);
