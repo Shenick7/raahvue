@@ -72,16 +72,35 @@ export class MlDetector {
   private async load(): Promise<void> {
     try {
       const tf = await import("@tensorflow/tfjs");
-      await tf.setBackend("webgl").catch(() => tf.setBackend("cpu"));
-      await tf.ready();
+      await initTfBackend(tf);
       const coco = await import("@tensorflow-models/coco-ssd");
       this.model = (await coco.load({ base: "lite_mobilenet_v2" })) as unknown as CocoModel;
       this.status = "ml";
     } catch {
       this.model = null;
       this.status = "offline";
+    } finally {
+      this.loading = null;
     }
   }
+}
+
+async function initTfBackend(tf: {
+  setBackend: (name: string) => Promise<boolean>;
+  ready: () => Promise<void>;
+}): Promise<void> {
+  try {
+    const webglOk = await tf.setBackend("webgl");
+    if (webglOk) {
+      await tf.ready();
+      return;
+    }
+  } catch {
+    /* Fall through to CPU so a TF WebGL failure cannot break the app canvas. */
+  }
+  const cpuOk = await tf.setBackend("cpu");
+  if (!cpuOk) throw new Error("TensorFlow.js backend unavailable");
+  await tf.ready();
 }
 
 function sourceWidth(source: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement): number {

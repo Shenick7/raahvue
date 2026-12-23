@@ -6,6 +6,45 @@ export interface CameraCaps {
   torch: boolean;
 }
 
+const FALLBACK_ERRORS = new Set([
+  "OverconstrainedError",
+  "NotFoundError",
+  "DevicesNotFoundError",
+]);
+
+export function cameraErrorName(error: unknown): string {
+  if (error && typeof error === "object" && "name" in error) {
+    return String((error as { name: unknown }).name || "");
+  }
+  return "";
+}
+
+/** Map getUserMedia failures to clear, actionable English. */
+export function formatCameraError(error: unknown): string {
+  const name = cameraErrorName(error);
+  if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+    return "Camera access was blocked. Allow camera access in your browser settings, or upload a photo or video instead.";
+  }
+  if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+    return "No camera was found. Connect a camera, or upload a photo or video instead.";
+  }
+  if (name === "NotReadableError" || name === "TrackStartError") {
+    return "The camera is busy or could not start. Close another app that is using the camera, then try again.";
+  }
+  if (name === "OverconstrainedError") {
+    return "This camera cannot use the requested settings. Try the other camera, or upload a photo or video instead.";
+  }
+  if (name === "SecurityError") {
+    return "Camera access needs a secure connection. Open RaahVue over HTTPS, or upload a photo or video instead.";
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return "Could not start the camera. Allow camera access, or upload a photo or video instead.";
+}
+
+function canFallback(error: unknown): boolean {
+  return FALLBACK_ERRORS.has(cameraErrorName(error));
+}
+
 export class CameraSession {
   readonly video: HTMLVideoElement;
   stream: MediaStream | null = null;
@@ -14,8 +53,10 @@ export class CameraSession {
   zoom = 1;
   torchOn = false;
   caps: CameraCaps = { devices: [], zoom: null, torch: false };
+  onInterrupted: (() => void) | null = null;
 
   private generation = 0;
+  private stopping = false;
 
   constructor(video: HTMLVideoElement) {
     this.video = video;
@@ -30,14 +71,36 @@ export class CameraSession {
     if (opts?.facing) this.deviceId = null;
     if (opts?.facing) this.facing = opts.facing;
     if (opts?.deviceId) this.deviceId = opts.deviceId;
-    const video: MediaTrackConstraints = {
+    const preferred: MediaTrackConstraints = {
       width: { ideal: 1920 },
       height: { ideal: 1080 },
       frameRate: { ideal: 30 },
     };
-    if (this.deviceId) video.deviceId = { exact: this.deviceId };
-    else video.facingMode = { ideal: this.facing };
-    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    if (this.deviceId) preferred.deviceId = { exact: this.deviceId };
+    else preferred.facingMode = { ideal: this.facing };
+
+    const attempts: MediaStreamConstraints[] = [
+      { video: preferred, audio: false },
+      { video: { facingMode: { ideal: this.facing } }, audio: false },
+      { video: true, audio: false },
+    ];
+
+    let stream: MediaStream | null = null;
+    let lastError: unknown;
+    for (let i = 0; i < attempts.length; i++) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(attempts[i]);
+        lastError = undefined;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (generation !== this.generation) throw new Error("Camera request cancelled", { cause: error });
+        if (!canFallback(error) || i === attempts.length - 1) {
+          throw new Error(formatCameraError(error), { cause: error });
+        }
+      }
+    }
+    if (!stream) throw new Error(formatCameraError(lastError), { cause: lastError });
     if (generation !== this.generation) {
       stream.getTracks().forEach(track => track.stop());
       throw new Error("Camera request cancelled");
@@ -52,12 +115,18 @@ export class CameraSession {
       if (generation !== this.generation) throw new Error("Camera request cancelled");
     } catch (error) {
       if (generation === this.generation) this.stop();
-      throw error;
+      throw error instanceof Error ? error : new Error(formatCameraError(error), { cause: error });
     }
     const track = stream.getVideoTracks()[0];
     const settings = track?.getSettings();
     if (settings?.deviceId) this.deviceId = settings.deviceId;
     if (this.caps.zoom) this.zoom = this.caps.zoom.min;
+    if (track) {
+      track.onended = () => {
+        if (this.stopping || generation !== this.generation) return;
+        this.onInterrupted?.();
+      };
+    }
   }
 
   async refreshCaps(): Promise<void> {
@@ -118,10 +187,15 @@ export class CameraSession {
   }
 
   stop(): void {
+    this.stopping = true;
     this.generation++;
-    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream?.getTracks().forEach((t) => {
+      t.onended = null;
+      t.stop();
+    });
     this.stream = null;
     this.video.srcObject = null;
     this.torchOn = false;
+    this.stopping = false;
   }
 }

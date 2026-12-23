@@ -11,7 +11,7 @@ import { SpeedSensor } from "./intel/gps";
 import { drawOverlay } from "./intel/overlay";
 import { RouteForecast } from "./intel/route";
 import type { Track, VisibilityReading } from "./intel/types";
-import { phraseFor, VoiceCopilot, voiceOnPhrase } from "./intel/voice";
+import { phraseFor, VoiceCopilot, voiceOnPhrase, voiceSupported } from "./intel/voice";
 import {
   PRESETS,
   PRESET_META,
@@ -22,9 +22,9 @@ import {
   cloneParams,
   lerpParams,
 } from "./presets";
-import { CameraSession } from "./sources/camera";
+import { CameraSession, formatCameraError } from "./sources/camera";
 import { DEMO_SCENES, DemoRenderer } from "./sources/demo";
-import { loadMediaFile } from "./sources/media";
+import { classifyMediaFile, loadMediaFile } from "./sources/media";
 import type { DemoId, FrameSource, PresetId, TuneKey, TuneParams } from "./types";
 import { TUNE_KEYS } from "./types";
 import { DashcamRecorder } from "./suite/dashcam";
@@ -95,8 +95,17 @@ export async function boot(): Promise<void> {
 
   const demo = new DemoRenderer();
   const camera = new CameraSession(vid);
+  camera.onInterrupted = () => {
+    if (source?.kind !== "camera") return;
+    goHome();
+    landErr.textContent = "Camera access was interrupted. Allow camera access and start again, or upload a photo or video.";
+  };
   const recorder = new CanvasRecorder();
   const dashcam = new DashcamRecorder();
+  dashcam.onError = () => {
+    resetRecordingUi();
+    toast(t("dashcamFail"));
+  };
   const copilot = new CopilotEngine();
   const voice = new VoiceCopilot();
   const speed = new SpeedSensor();
@@ -194,7 +203,10 @@ export async function boot(): Promise<void> {
   };
   const toggleHazards = () => {
     hazards = !hazards;
-    if (hazards) copilot.startMl();
+    if (hazards) {
+      copilot.startMl();
+      copilot.retryMlIfOffline();
+    }
     copilot.reset();
     tracks = [];
     copilot.hazardsOn = hazards;
@@ -206,6 +218,13 @@ export async function boot(): Promise<void> {
     if (source?.kind === "demo") {
       voice.setSuppressed(true);
       toast("Voice alerts off in simulation");
+      syncUi();
+      bumpIdle();
+      return;
+    }
+    if (!voiceSupported()) {
+      voice.setEnabled(false);
+      toast("Voice alerts are not available in this browser.");
       syncUi();
       bumpIdle();
       return;
@@ -323,11 +342,14 @@ export async function boot(): Promise<void> {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && source) {
       void acquireWake();
-      if (source.element === vid) void vid.play().catch(() => undefined);
+      if (source.element instanceof HTMLVideoElement) void source.element.play().catch(() => undefined);
     }
   });
 
   window.addEventListener("pagehide", goHome);
+  window.addEventListener("online", () => {
+    if (hazards && copilot.aiStatus === "offline") copilot.startMl();
+  });
   requestAnimationFrame(loop);
   exposeTestApi();
 
@@ -372,7 +394,7 @@ export async function boot(): Promise<void> {
     if (now - lastIntel > 90) {
       lastIntel = now;
       const wet = source.kind === "demo" ? demo.wetHint() : false;
-      const reading = copilot.analyze(source.element, pipeline.getStats(), wet, now);
+      const reading = copilot.analyze(canvas, pipeline.getStats(), wet, now);
       tracks = reading.tracks;
       visibility = reading.visibility;
       updateTelemetry();
@@ -406,7 +428,7 @@ export async function boot(): Promise<void> {
     } catch (e) {
       if (session !== id) return;
       goHome();
-      landErr.textContent = t("cameraFail", { err: e instanceof Error ? e.message : String(e) });
+      landErr.textContent = t("cameraFail", { err: formatCameraError(e) });
     }
   }
 
@@ -428,25 +450,33 @@ export async function boot(): Promise<void> {
     fileIn.value = "";
     if (!f) return;
     landErr.textContent = "";
-    stopSource();
     const id = session;
     try {
+      classifyMediaFile(f);
       const media = await loadMediaFile(f, vid);
-      if (id !== session) return media.stop();
+      if (id !== session) {
+        media.stop();
+        return;
+      }
+      stopSource();
       source = media;
       pipeline.resetTemporal();
       enterApp();
     } catch (e) {
       if (session !== id) return;
-      goHome();
-      landErr.textContent = e instanceof Error ? e.message : String(e);
+      const message = e instanceof Error ? e.message : String(e);
+      if (source) toast(message);
+      else landErr.textContent = message;
     }
   }
 
   function enterApp(): void {
     landing.classList.add("hidden");
     app.classList.remove("hidden");
-    if (hazards) copilot.startMl();
+    if (hazards) {
+      copilot.startMl();
+      if (copilot.aiStatus === "offline") copilot.retryMlIfOffline();
+    }
     copilot.hazardsOn = hazards;
     updateCamTools();
     closeSheets();
@@ -517,8 +547,9 @@ export async function boot(): Promise<void> {
     voice.cancel();
     lastIntel = -Infinity;
     $("alertBanner").classList.add("hidden");
-    if (recorder.active) void recorder.stop().catch(() => undefined);
-    if (dashcam.active) void dashcam.stop().catch(() => undefined);
+    recorder.abort();
+    dashcam.abort();
+    resetRecordingUi();
     source?.stop();
     source = null;
     camera.stop();
@@ -527,6 +558,17 @@ export async function boot(): Promise<void> {
     route.setEnabled(false);
     tracks = [];
     syncSimBanner();
+  }
+
+  function resetRecordingUi(): void {
+    $("btnDash").classList.remove("on");
+    $("btnDashDesk").classList.remove("on");
+    $("btnDash").textContent = t("dashcam");
+    $("btnDashDesk").textContent = t("dashcam");
+    $("btnRec").classList.remove("on");
+    $("btnRec").textContent = t("record");
+    $("recPill").classList.add("hidden");
+    $("recTime").textContent = "0:00";
   }
 
   function setPreset(id: PresetId): void {
@@ -900,6 +942,8 @@ export async function boot(): Promise<void> {
 
   async function switchCam(): Promise<void> {
     const id = session;
+    const prevDeviceId = camera.deviceId;
+    const prevFacing = camera.facing;
     try {
       await camera.cycleCamera();
       if (session !== id) return;
@@ -910,8 +954,18 @@ export async function boot(): Promise<void> {
       updateCamTools();
     } catch (e) {
       if (session !== id) return;
-      goHome();
-      landErr.textContent = e instanceof Error ? e.message : String(e);
+      toast(formatCameraError(e));
+      try {
+        await camera.start(prevDeviceId ? { deviceId: prevDeviceId } : { facing: prevFacing });
+        if (session !== id) return;
+        source = camera.asSource();
+        pipeline.resetTemporal();
+        updateCamTools();
+      } catch (restoreError) {
+        if (session !== id) return;
+        goHome();
+        landErr.textContent = formatCameraError(restoreError);
+      }
     }
   }
 
@@ -940,6 +994,14 @@ export async function boot(): Promise<void> {
   async function toggleRec(): Promise<void> {
     try {
       if (!recorder.active) {
+        if (dashcam.active) {
+          try {
+            await dashcam.stop();
+          } catch {
+            dashcam.abort();
+          }
+          resetRecordingUi();
+        }
         recorder.start(canvas);
         $("btnRec").classList.add("on");
         $("btnRec").textContent = t("stop");
@@ -949,12 +1011,12 @@ export async function boot(): Promise<void> {
         const blob = await recorder.stop();
         const ext = blob.type.includes("mp4") ? "mp4" : "webm";
         downloadBlob(blob, `raahvue-${Date.now()}.${ext}`);
-        $("btnRec").classList.remove("on");
-        $("btnRec").textContent = t("record");
-        $("recPill").classList.add("hidden");
+        resetRecordingUi();
         toast(t("savedRec"));
       }
     } catch (e) {
+      recorder.abort();
+      resetRecordingUi();
       toast(e instanceof Error ? e.message : String(e));
     }
     bumpIdle();
@@ -967,6 +1029,16 @@ export async function boot(): Promise<void> {
     }
     try {
       if (!dashcam.active) {
+        if (recorder.active) {
+          try {
+            const blob = await recorder.stop();
+            const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+            downloadBlob(blob, `raahvue-${Date.now()}.${ext}`);
+          } catch {
+            recorder.abort();
+          }
+          resetRecordingUi();
+        }
         dashcam.start(canvas, () => ({
           speedKmh: speed.speedKmh,
           visibility: visibility.visibilityLabel,
@@ -980,19 +1052,12 @@ export async function boot(): Promise<void> {
         toast(t("dashcamOn"));
       } else {
         await dashcam.stop();
-        $("btnDash").classList.remove("on");
-        $("btnDashDesk").classList.remove("on");
-        $("btnDash").textContent = t("dashcam");
-        $("btnDashDesk").textContent = t("dashcam");
-        $("recPill").classList.add("hidden");
+        resetRecordingUi();
         toast(t("dashcamSaved"));
       }
     } catch (e) {
-      $("btnDash").classList.remove("on");
-      $("btnDashDesk").classList.remove("on");
-      $("btnDash").textContent = t("dashcam");
-      $("btnDashDesk").textContent = t("dashcam");
-      $("recPill").classList.add("hidden");
+      dashcam.abort();
+      resetRecordingUi();
       toast(e instanceof Error ? e.message : t("dashcamFail"));
     }
     bumpIdle();

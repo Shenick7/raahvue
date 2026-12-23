@@ -1,15 +1,18 @@
 export function downloadBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.rel = "noopener";
-  a.style.display = "none";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
   const apple = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  if (apple) window.open(url, "_blank", "noopener");
+  if (apple) {
+    window.open(url, "_blank", "noopener");
+  } else {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
   setTimeout(() => URL.revokeObjectURL(url), apple ? 60000 : 8000);
 }
 
@@ -100,6 +103,23 @@ export class CanvasRecorder {
     });
     rec.stream.getTracks().forEach((t) => t.stop());
     this.rec = null;
+    if (!blob.size) throw new Error("Recording produced an empty file. Try again.");
     return blob;
+  }
+
+  abort(): void {
+    const rec = this.rec;
+    this.rec = null;
+    this.chunks = [];
+    if (!rec) return;
+    rec.ondataavailable = null;
+    rec.onerror = null;
+    rec.onstop = null;
+    try {
+      if (rec.state !== "inactive") rec.stop();
+    } catch {
+      /* ignore */
+    }
+    rec.stream.getTracks().forEach((t) => t.stop());
   }
 }

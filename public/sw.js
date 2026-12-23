@@ -2,6 +2,7 @@ const CACHE = "raahvue-__VERSION__";
 const FILES = [/* shell */];
 
 self.addEventListener("install", event => {
+  self.skipWaiting();
   if (!FILES.length) return;
   event.waitUntil(caches.open(CACHE).then(cache =>
     cache.addAll(FILES.map(path => new Request(path, { cache: "reload" })))
@@ -26,7 +27,9 @@ self.addEventListener("fetch", event => {
     event.respondWith(fetch(request).catch(async () =>
       (await caches.match("/index.html", { cacheName: CACHE })) || Response.error()
     ));
-  } else if (FILES.includes(url.pathname) && !url.search) {
-    event.respondWith(caches.match(request, { cacheName: CACHE }).then(hit => hit || fetch(request)));
+  } else if (FILES.includes(url.pathname)) {
+    event.respondWith(
+      caches.match(url.pathname, { cacheName: CACHE }).then(hit => hit || fetch(request))
+    );
   }
 });

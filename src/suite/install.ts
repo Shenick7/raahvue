@@ -11,6 +11,10 @@ export function watchInstall(): void {
     e.preventDefault();
     deferred = e as BeforeInstallPromptEvent;
   });
+  window.addEventListener("appinstalled", () => {
+    deferred = null;
+    document.getElementById("btnInstall")?.classList.add("hidden");
+  });
 }
 
 export function isIos(): boolean {
