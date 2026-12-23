@@ -116,7 +116,10 @@ export class SuiteController {
 
   private bindChrome(): void {
     document.getElementById("btnInstall")?.addEventListener("click", () => void this.install());
-    document.getElementById("btnInstallLand")?.addEventListener("click", () => void this.install());
+    document.getElementById("btnIosGuideClose")?.addEventListener("click", () => {
+      document.getElementById("iosGuide")?.classList.add("hidden");
+      document.body.classList.remove("guide-open");
+    });
     document.getElementById("btnInfoChrome")?.addEventListener("click", () => this.hooks.openInfo());
     document.getElementById("btnViews")?.addEventListener("click", () => this.setView("route"));
     document.querySelectorAll<HTMLButtonElement>("button[data-view]").forEach((b) => {
@@ -133,15 +136,17 @@ export class SuiteController {
     const guide = document.getElementById("iosGuide");
     if (result === "prompted") {
       guide?.classList.add("hidden");
+      document.body.classList.remove("guide-open");
       return;
     }
-    const key = result === "ios" ? "iosInstall" : result === "android" ? "androidInstall" : "manualInstall";
-    if (guide) {
-      guide.dataset.i18n = key;
-      guide.textContent = t(key);
-      guide.classList.remove("hidden");
+    if (result === "ios") {
+      const copy = guide?.querySelector("p");
+      if (copy) copy.textContent = t("iosInstall");
+      guide?.classList.remove("hidden");
+      document.body.classList.add("guide-open");
+      return;
     }
-    this.hooks.toast(t(key));
+    this.hooks.toast(t(result === "android" ? "androidInstall" : "manualInstall"));
   }
 
   private bindRoute(): void {

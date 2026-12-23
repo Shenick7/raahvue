@@ -19,7 +19,7 @@ Phone-first, on-device fog and night co-pilot for a dashboard-mounted phone. Enh
 - Four views: Cockpit, Route & Map, Planner, and Community Reports
 - Route intelligence for Indian highway presets, fog prediction, live weather map, and departure comparison
 - Dashcam recording with burned-in time, speed, visibility, and RAAHVUE overlay
-- English, Hindi, Tamil, Telugu, and Kannada UI plus installable PWA
+- English UI plus installable PWA
 - Community reports stored on this device, with labeled sample highway reports and automatic expiry
 - Keyboard on desktop: Space compare, M voice mute, H HUD mirror
 - Instant demo scenes with moving vehicles, brake lights, a roadside pedestrian, and changing fog

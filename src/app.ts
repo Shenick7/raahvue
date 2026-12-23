@@ -888,6 +888,7 @@ export async function boot(): Promise<void> {
       landing.classList.add("hidden");
       app.classList.remove("hidden");
     }
+    document.body.classList.toggle("info-only", !source);
     app.classList.add("sheet-open");
     openSheet("about");
   }
@@ -906,6 +907,7 @@ export async function boot(): Promise<void> {
     SHEETS.forEach((s) => $(s).classList.remove("open"));
     $("sheetBackdrop").classList.add("hidden");
     app.classList.remove("sheet-open");
+    document.body.classList.remove("info-only");
     if (!source && suite.view === "cockpit") {
       app.classList.add("hidden");
       landing.classList.remove("hidden");
