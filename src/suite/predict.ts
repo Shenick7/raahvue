@@ -8,7 +8,13 @@ export interface FogPrediction {
 }
 
 export function predictFog(intel: RouteIntel | null, demo: boolean, now = Date.now()): FogPrediction {
-  if (demo || !intel) return demoPrediction(now);
+  if (demo) {
+    const p = demoPrediction(now);
+    return { ...p, label: `${t("demoTag")} · ${p.label}` };
+  }
+  // Never show a made-up prediction to a real driver: say plainly that there is no forecast yet.
+  if (!intel) return { label: t("noForecast"), kind: "stable", minutes: null };
+  if (intel.weatherOffline) return { label: t("forecastUnavailable"), kind: "stable", minutes: null };
   const hours = intel.segments[0]?.hours ?? [];
   return predictFromHours(hours, now, intel.utcOffsetSeconds);
 }
