@@ -45,6 +45,8 @@ const EN: Dict = {
   smartAuto: "Smart Auto",
   lightFog: "Light Fog",
   denseFogMode: "Dense Fog",
+  nightBeam: "Night High-Beam & Rain Glare",
+  nightBeamShort: "High-Beam Glare",
   nightBoost: "Night Boost",
   rainGlare: "Rain & Glare",
   laneAssist: "Edge highlight",

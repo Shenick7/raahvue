@@ -3,6 +3,7 @@ export type PresetId =
   | "auto"
   | "light"
   | "dense"
+  | "beam"
   | "night"
   | "rain"
   | "lane"
@@ -32,6 +33,8 @@ export interface TuneParams {
   nr: number;
   dn: number;
   mono: number;
+  /** Night high-beam halo + wet-road specular suppression, 0–1. */
+  beam: number;
 }
 
 export interface SceneStats {

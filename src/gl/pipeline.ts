@@ -234,6 +234,7 @@ export class FogPipeline implements FramePipeline {
     gl.uniform1f(f.u.p_shadow, params.shadow);
     gl.uniform1f(f.u.p_sharp, params.sharp);
     gl.uniform1f(f.u.p_warm, params.warmth);
+    gl.uniform1f(f.u.p_beam, params.beam ?? 0);
     gl.uniform1f(f.u.uCompare, compare ? 1 : 0);
     gl.uniform1f(f.u.uSplit, split);
     gl.uniform1f(f.u.uLineW, this.lineW());

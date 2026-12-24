@@ -839,7 +839,8 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
   background: #101820;
   font-weight: 700;
 }
-.mode-grid button[data-preset="focus"] {
+.mode-grid button[data-preset="focus"],
+.mode-grid button[data-preset="beam"] {
   grid-column: 1 / -1;
   text-align: left;
   padding: 10px 14px;

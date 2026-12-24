@@ -82,7 +82,7 @@ const result=await page.evaluate(async()=>{
   api.setCompare(false);
   for(let i=0;i<4;i++) await frame();
   const levels={};
-  for(const mode of ["night","dense","auto","focus","light","rain"]){
+  for(const mode of ["night","dense","auto","focus","light","rain","beam"]){
     api.setPreset(mode);
     for(let i=0;i<8;i++) await frame();
     g.drawImage(canvas,0,0,320,180);
@@ -111,12 +111,52 @@ const result=await page.evaluate(async()=>{
   const average=a=>a.reduce((n,v)=>n+v,0)/a.length;
   const mean=average(dark);
   const noise=Math.sqrt(average(dark.map(v=>(v-mean)**2)));
-  return {noise,peak:average(bright),zero,samples,raw,auto,levels,focus,stable,repeated,wipe,version:api.getState().gl.version};
+  // Night high-beam + rain glare: white LED halo, dark shoulder, red brake
+  // lamp, wet-road specular streak, and a faint lane dash.
+  const night=document.createElement("canvas");
+  night.width=320; night.height=180;
+  const ng=night.getContext("2d");
+  ng.fillStyle="#0c0e12"; ng.fillRect(0,0,320,180);
+  ng.fillStyle="#16181c"; ng.fillRect(0,108,320,72);
+  const halo=ng.createRadialGradient(168,78,4,168,78,78);
+  halo.addColorStop(0,"rgba(255,250,230,0.98)");
+  halo.addColorStop(0.18,"rgba(255,236,180,0.55)");
+  halo.addColorStop(1,"rgba(255,220,140,0)");
+  ng.fillStyle=halo; ng.beginPath(); ng.arc(168,78,78,0,2*Math.PI); ng.fill();
+  ng.fillStyle="#f4f1e4"; ng.fillRect(70,142,46,6);
+  ng.fillStyle="rgba(210,220,235,0.72)"; ng.fillRect(40,128,240,10);
+  ng.fillStyle="#e02822"; ng.beginPath(); ng.arc(248,96,9,0,2*Math.PI); ng.fill();
+  const nightBlob=await new Promise(r=>night.toBlob(r));
+  const nightTransfer=new DataTransfer();
+  nightTransfer.items.add(new File([nightBlob],"night-beam.png",{type:"image/png"}));
+  input.files=nightTransfer.files;
+  input.dispatchEvent(new Event("change"));
+  for(let i=0;i<24;i++) await frame();
+  api.setCompare(false); api.setStrength(1);
+  const sample=(x,y)=>{g.drawImage(canvas,0,0,320,180);return Array.from(g.getImageData(x,y,1,1).data)};
+  api.setPreset("off");
+  for(let i=0;i<4;i++) await frame();
+  const rawCore=sample(168,78), rawHalo=sample(188,78), rawShoulder=sample(48,150), rawBrake=sample(248,96), rawSpec=sample(120,132), rawLane=sample(92,145);
+  api.setPreset("beam");
+  for(let i=0;i<10;i++) await frame();
+  const beamCore=sample(168,78), beamHalo=sample(188,78), beamShoulder=sample(48,150), beamBrake=sample(248,96), beamSpec=sample(120,132), beamLane=sample(92,145);
+  return {noise,peak:average(bright),zero,samples,raw,auto,levels,focus,stable,repeated,wipe,version:api.getState().gl.version,beam:{rawCore,rawHalo,rawShoulder,rawBrake,rawSpec,rawLane,beamCore,beamHalo,beamShoulder,beamBrake,beamSpec,beamLane}};
 });
 console.log("SYNTHETIC",width,JSON.stringify(result));
 assert.ok(result.noise < (width===844 ? 8 : 6) && result.peak < 248 && result.peak > 100,"grain or highlight regression");
 if(width===844)assert.equal(result.version,0);
 for (const values of Object.values(result.levels)) assert.ok(values.every((v,i)=>i===0||values[i-1]>v),"Lamp brightness inverted: "+values);
+{
+  const b=result.beam;
+  const luma=(p)=>0.299*p[0]+0.587*p[1]+0.114*p[2];
+  assert.ok(luma(b.beamHalo) < luma(b.rawHalo)-6, "high-beam halo was not suppressed");
+  assert.ok(luma(b.beamCore) > luma(b.beamHalo)+8, "headlight core collapsed into the halo");
+  assert.ok(luma(b.beamCore) > 140, "headlight core turned into a grey hole");
+  assert.ok(luma(b.beamShoulder) > luma(b.rawShoulder)+4, "dark road shoulder was not lifted");
+  assert.ok(b.beamBrake[0] > b.beamBrake[1]+18 && b.beamBrake[0] > b.beamBrake[2]+18, "brake-light chroma was lost");
+  assert.ok(luma(b.beamSpec) < luma(b.rawSpec)-4, "wet-road specular streak was not tamed");
+  assert.ok(luma(b.beamLane) > luma(b.beamShoulder)+6, "lane marking contrast collapsed");
+}
 assert.deepEqual(result.zero,result.raw);
 assert.deepEqual(result.raw,[180,198,180,198]);
 assert.deepEqual(result.samples.slice(0,2),[180,198]);
@@ -138,6 +178,14 @@ await focusButton.click();
 assert.equal(await focusButton.getAttribute("aria-pressed"),"true");
 assert.equal(await page.evaluate(()=>window.__clearlane.getState().preset),"focus");
 assert.equal(await page.locator('#btnMode').textContent(),"Raah Focus");
+const beamButton=page.locator(mobile?"#presets [data-preset=beam]":"#railPresets [data-preset=beam]");
+if(mobile) await page.evaluate(()=>document.querySelector("#btnMode").click());
+await beamButton.click();
+assert.equal(await page.evaluate(()=>window.__clearlane.getState().preset),"beam");
+assert.match(await beamButton.textContent(),/High-Beam/);
+assert.match(await beamButton.textContent(),/Rain Glare/);
+assert.equal(await page.locator('#btnMode').textContent(),"High-Beam Glare");
+assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
 await page.setInputFiles("#file",{name:"broken.png",mimeType:"image/png",buffer:Buffer.from("invalid")});
 await page.waitForFunction(()=>document.querySelector("#toast").textContent.includes("Could not read"));
 assert.equal(await page.evaluate(()=>window.__clearlane.getState().source),"image");
