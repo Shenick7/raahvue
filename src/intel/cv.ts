@@ -46,24 +46,10 @@ export function detectHazardsCv(img: ImageData): Detection[] {
           return y > 220 && Math.abs(r - g) < 36 && Math.abs(g - b) < 42;
         }).filter(compactLight)
       : [];
-  const figures = verticalFigures(img);
   const out: Detection[] = [];
-  // Heuristic light/figure patterns only: never state a vehicle part or a
-  // person as fact, and never attach an invented confidence score.
-  pairLights(red, "taillight", "POSSIBLE LIGHT PATTERN — RED", out);
-  pairLights(white, "headlight", "POSSIBLE LIGHT PATTERN — BRIGHT", out);
-  for (const f of figures) {
-    out.push({
-      x: f.x / AW,
-      y: f.y / AH,
-      w: f.w / AW,
-      h: f.h / AH,
-      label: "POSSIBLE FIGURE PATTERN",
-      score: 0, // uncalibrated heuristic: no confidence value
-      kind: "person",
-      source: "cv",
-    });
-  }
+  // Light cues only. Yellow-green blobs are not treated as pedestrians.
+  pairLights(red, "taillight", "LIGHT CUE · BRAKE LIGHTS", out);
+  pairLights(white, "headlight", "LIGHT CUE · HIGH BEAMS", out);
   return nms(out, 6);
 }
 
@@ -111,22 +97,6 @@ function pairLights(list: Blob[], kind: Detection["kind"], label: string, out: D
       source: "cv",
     });
   }
-}
-
-function verticalFigures(img: ImageData): Blob[] {
-  const { data } = img;
-  const mask = new Uint8Array(AW * AH);
-  for (let y = Math.floor(AH * 0.38); y < AH - 2; y++) {
-    for (let x = 2; x < AW - 2; x++) {
-      const i = (y * AW + x) * 4;
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      const vest = g > 150 && r > 130 && b < 110 && g > b + 40;
-      if (vest) mask[y * AW + x] = 1;
-    }
-  }
-  return blobsFromMask(mask).filter((b) => b.h >= 8 && b.h > b.w * 1.05 && b.w <= 28 && b.n >= 12);
 }
 
 function blobs(img: ImageData, pred: (r: number, g: number, b: number) => boolean): Blob[] {

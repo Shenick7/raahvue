@@ -1,10 +1,10 @@
 import type { PresetId, TuneParams } from "./types";
 
 export const PRESET_META: { id: Exclude<PresetId, "custom">; label: string; hint: string }[] = [
+  { id: "dense", label: "Dense Fog", hint: "Deep transmission recovery" },
   { id: "focus", label: "Raah Focus", hint: "Bring out continuous edges in mist and glare" },
   { id: "auto", label: "Smart Auto", hint: "Adapts to haze and light" },
   { id: "light", label: "Light Fog", hint: "Natural color-preserving dehaze" },
-  { id: "dense", label: "Dense Fog", hint: "Strong contrast stretch" },
   { id: "night", label: "Night Boost", hint: "Shadow lift and glare control" },
   { id: "rain", label: "Rain & Glare", hint: "Wet-road specular taming" },
   { id: "lane", label: "Edge highlight", hint: "Edge accent for lanes and curbs" },
@@ -48,39 +48,39 @@ export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> =
     dn: 0.46,
   }),
   light: pack({
-    focus: 0.24,
-    dehaze: 0.48,
-    contrast: 0.38,
+    focus: 0.18,
+    dehaze: 0.72,
+    contrast: 0.54,
     glare: 0.18,
     shadow: 0.12,
-    sharp: 0.22,
+    sharp: 0.18,
     edge: 0,
     warmth: 0,
-    omega: 0.58,
-    cgain: 2.4,
-    flat: 0.28,
-    expo: 1.08,
-    gam: 0.96,
-    nr: 0.28,
+    omega: 0.72,
+    cgain: 3.8,
+    flat: 0.4,
+    expo: 1.14,
+    gam: 0.9,
+    nr: 0.34,
     dn: 0.28,
     mono: 0,
   }),
   dense: pack({
-    focus: 0.72,
-    dehaze: 0.68,
-    contrast: 0.5,
-    glare: 0.28,
-    shadow: 0.2,
-    sharp: 0.4,
-    edge: 0.3,
+    focus: 0.35,
+    dehaze: 0.88,
+    contrast: 0.77,
+    glare: 0.22,
+    shadow: 0.18,
+    sharp: 0.12,
+    edge: 0.08,
     warmth: 0,
-    omega: 0.76,
-    cgain: 3.9,
-    flat: 0.36,
-    expo: 1.14,
-    gam: 0.88,
-    nr: 0.46,
-    dn: 0.64,
+    omega: 0.88,
+    cgain: 5.0,
+    flat: 0.55,
+    expo: 1.25,
+    gam: 0.85,
+    nr: 0.42,
+    dn: 0.36,
     mono: 0,
   }),
   night: pack({
@@ -177,11 +177,36 @@ export function cloneParams(p: TuneParams): TuneParams {
 }
 
 export function applyTune(p: TuneParams): TuneParams {
+  return {
+    ...p,
+    dehaze: clamp(p.dehaze, 0, 1),
+    contrast: clamp(p.contrast, 0, 1),
+    glare: clamp(p.glare, 0, 1),
+    shadow: clamp(p.shadow, 0, 1),
+    sharp: clamp(p.sharp, 0, 1),
+    edge: clamp(p.edge, 0, 1),
+    warmth: clamp(p.warmth, 0, 1),
+    scale: clamp(p.scale, 0.5, 1.25),
+    omega: clamp(p.omega, 0, 1),
+    cgain: clamp(p.cgain, 1, 8),
+    flat: clamp(p.flat, 0, 1),
+    expo: clamp(p.expo, 0.6, 1.8),
+    gam: clamp(p.gam, 0.5, 1.4),
+    nr: clamp(p.nr, 0, 1),
+    dn: clamp(p.dn, 0, 1),
+    mono: clamp(p.mono, 0, 1),
+    focus: clamp(p.focus, 0, 1),
+  };
+}
+
+export function syncSliderTune(p: TuneParams, key: string): TuneParams {
   const next = { ...p };
-  next.omega = clamp(p.dehaze, 0, 1);
-  next.cgain = 1 + p.contrast * 5.2;
-  next.flat = 0.08 + p.contrast * 0.42;
-  return next;
+  if (key === "dehaze") next.omega = clamp(next.dehaze, 0, 1);
+  if (key === "contrast") {
+    next.cgain = 1 + next.contrast * 5.2;
+    next.flat = 0.08 + next.contrast * 0.42;
+  }
+  return applyTune(next);
 }
 
 export function autoTarget(haze: number, luma: number, highlight: number, scale: number): TuneParams {
@@ -192,27 +217,32 @@ export function autoTarget(haze: number, luma: number, highlight: number, scale:
   // Dehaze hard, keep shadow lift low so the fog veil is pulled down,
   // and add a little edge accent for lane paint.
   const nightFog = fog * (1 - smoothstep(0.18, 0.4, luma));
-  const dehaze = mix(0.18, 0.82, fog);
-  const contrast = mix(0.22, 0.62, fog) + night * 0.06;
+  const dehaze = mix(0.22, 0.88, fog);
+  const contrast = mix(0.28, 0.77, fog) + night * 0.04;
   return applyTune(
     pack({
-      focus: 0.24 + 0.44 * fog + 0.12 * night,
+      focus: 0.18 + 0.28 * fog + 0.1 * night,
       dehaze,
       contrast: clamp(contrast, 0, 1),
       glare: clamp(mix(0.16, 0.88, glareAmt), 0, 1),
       shadow: clamp(mix(0.1, 0.8, night) * (1 - nightFog * 0.75), 0, 1),
-      sharp: mix(0.18, 0.42, fog),
-      edge: nightFog * 0.3,
-      warmth: 0,
+      sharp: mix(0.14, 0.28, fog),
+      edge: nightFog * 0.18,
+      warmth: night * 0.08,
       scale,
-      expo: mix(1.08, 1.24, fog) + night * 0.22,
-      gam: mix(0.96, 0.84, fog) - night * 0.06,
-      nr: mix(0.26, 0.48, Math.max(fog, night)),
-      dn: mix(0.26, 0.58, Math.max(fog, night)),
+      omega: mix(0.28, 0.88, fog),
+      cgain: mix(2.2, 5.0, fog),
+      flat: mix(0.2, 0.55, fog),
+      expo: mix(1.08, 1.25, fog) + night * 0.12,
+      gam: mix(0.96, 0.85, fog) - night * 0.04,
+      nr: mix(0.28, 0.44, Math.max(fog, night)),
+      dn: mix(0.24, 0.38, Math.max(fog, night)),
       mono: 0,
     }),
   );
 }
+
+export const DEFAULT_STRENGTH = 0.9;
 
 export function lerpParams(a: TuneParams, b: TuneParams, t: number): TuneParams {
   const out = { ...a };
@@ -235,4 +265,4 @@ export function smoothstep(e0: number, e1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export const STORE_KEY = "raahvue.filters.v3";
+export const STORE_KEY = "raahvue.filters.v4";

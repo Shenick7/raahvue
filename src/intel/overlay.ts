@@ -5,7 +5,7 @@ export function drawOverlay(
   canvas: HTMLCanvasElement,
   video: HTMLCanvasElement,
   tracks: Track[],
-  opts: { hazards: boolean; lanes: boolean; hud: boolean; demo?: boolean },
+  opts: { hazards: boolean; hud: boolean; demo?: boolean },
 ): void {
   const stage = video.parentElement ?? video;
   const rect = stage.getBoundingClientRect();
@@ -26,7 +26,6 @@ export function drawOverlay(
   ctx.clearRect(0, 0, rect.width, rect.height);
 
   const box = contentBox(video, rect);
-  if (opts.lanes) drawLanes(ctx, box, opts.hud);
   if (!opts.hazards) return;
   for (const tr of tracks) drawBracket(ctx, box, tr, opts.hud, rect.width, rect.height, !!opts.demo);
 }
@@ -43,28 +42,6 @@ function contentBox(video: HTMLCanvasElement, rect: DOMRect): { x: number; y: nu
     w,
     h,
   };
-}
-
-function drawLanes(
-  ctx: CanvasRenderingContext2D,
-  box: { x: number; y: number; w: number; h: number },
-  hud: boolean,
-): void {
-  const vpX = box.x + box.w * 0.5;
-  const vpY = box.y + box.h * 0.4;
-  const y1 = box.y + box.h * 0.96;
-  ctx.save();
-  ctx.strokeStyle = hud ? "rgba(56, 189, 248, 0.92)" : "rgba(56, 189, 248, 0.55)";
-  ctx.lineWidth = hud ? 3 : 2;
-  ctx.setLineDash(hud ? [] : [8, 10]);
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    ctx.moveTo(vpX + side * box.w * 0.03, vpY);
-    ctx.quadraticCurveTo(vpX + side * box.w * 0.16, box.y + box.h * 0.68, vpX + side * box.w * 0.34, y1);
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
-  ctx.restore();
 }
 
 function drawBracket(

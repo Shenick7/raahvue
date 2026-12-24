@@ -1,7 +1,7 @@
 import type { SceneStats } from "../types";
 import type { ConditionId, VisibilityReading } from "./types";
 
-export function readVisibility(stats: SceneStats, wetHint = false): VisibilityReading {
+export function readVisibility(stats: SceneStats, wetHint = false, meteoVisibilityM: number | null = null): VisibilityReading {
   const haze = stats.haze;
   const luma = stats.luma;
   const highlight = stats.highlight;
@@ -11,15 +11,24 @@ export function readVisibility(stats: SceneStats, wetHint = false): VisibilityRe
   else if (haze >= 0.4) condition = "LIGHT FOG";
   else if (wetHint || (highlight > 0.1 && luma < 0.48 && haze < 0.4)) condition = "WET ROAD";
 
-  const hist = stats.hist;
-  const total = hist.reduce((sum, value) => sum + value, 0);
-  const deviation = hist.reduce((sum, value, i) =>
-    sum + value * Math.abs((i + 0.5) / hist.length - luma), 0) / Math.max(1, total);
+  const hazeClass = hazeClassOf(haze, condition);
+  const vis = meteoVisibilityM != null && Number.isFinite(meteoVisibilityM) ? Math.round(meteoVisibilityM) : null;
   return {
     condition,
-    visibilityLabel: !total ? "Waiting" : luma < 0.15 ? "Low light" : deviation < 0.07 ? "Low contrast" : "Camera",
+    visibilityLabel:
+      vis != null
+        ? `${vis} m · Open-Meteo`
+        : `Haze: ${hazeClass} · est. from camera contrast`,
     haze,
     luma,
+    hazeClass,
+    meteoVisibilityM: vis,
   };
 }
 
+function hazeClassOf(haze: number, condition: ConditionId): VisibilityReading["hazeClass"] {
+  if (condition === "DENSE FOG" || haze >= 0.68) return "Heavy";
+  if (condition === "LIGHT FOG" || haze >= 0.4) return "Moderate";
+  if (haze >= 0.22) return "Light";
+  return "Clear";
+}

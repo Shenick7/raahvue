@@ -46,7 +46,7 @@ export class BasicPipeline implements FramePipeline {
     this.frameNo = 0;
   }
 
-  render(source: TexImageSource, params: TuneParams, compare: boolean, split: number, off: boolean): boolean {
+  render(source: TexImageSource, params: TuneParams, compare: boolean, split: number, off: boolean, mixStrength = 1): boolean {
     const size = sourceSize(source);
     if (!size) return false;
     const mobile = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -128,12 +128,16 @@ export class BasicPipeline implements FramePipeline {
           const veil = clamp((mean - 56) / 145, 0, 1) * luma * (1 - luma / 255);
           delta = delta * (1 - 0.66 * focus) + focus * (boost - 0.5 * strength * veil);
         }
-        const low = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
-        const high = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]);
+        const origR = pixels[i];
+        const origG = pixels[i + 1];
+        const origB = pixels[i + 2];
+        const low = Math.min(origR, origG, origB);
+        const high = Math.max(origR, origG, origB);
         delta = clamp(delta, -low, 255 - high);
-        pixels[i] += delta;
-        pixels[i + 1] = (pixels[i + 1] + delta) * (1 - 0.16 * params.warmth);
-        pixels[i + 2] = (pixels[i + 2] + delta) * (1 - 0.55 * params.warmth);
+        const s = clamp(mixStrength, 0, 1);
+        pixels[i] = origR + delta * s;
+        pixels[i + 1] = (origG + delta) * (1 - 0.16 * params.warmth) * s + origG * (1 - s);
+        pixels[i + 2] = (origB + delta) * (1 - 0.55 * params.warmth) * s + origB * (1 - s);
       }
     }
     ctx.putImageData(image, 0, 0, left, 0, w - left, h);

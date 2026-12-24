@@ -38,7 +38,7 @@ export interface FramePipeline {
   metrics(): PipelineMetrics;
   getStats(): SceneStats;
   resetTemporal(): void;
-  render(source: TexImageSource, params: TuneParams, compare: boolean, split: number, off: boolean): boolean;
+  render(source: TexImageSource, params: TuneParams, compare: boolean, split: number, off: boolean, strength?: number): boolean;
 }
 
 const STATS_W = 96;
@@ -143,6 +143,7 @@ export class FogPipeline implements FramePipeline {
     compare: boolean,
     split: number,
     off: boolean,
+    strength = 1,
   ): boolean {
     if (this.lost || this.gl.isContextLost()) return false;
     const size = sourceSize(source);
@@ -211,9 +212,14 @@ export class FogPipeline implements FramePipeline {
     this.bindTex(3, B.dev.t, f.u.uDev);
     gl.uniform2f(f.u.uTs, 1 / this.W, 1 / this.H);
     gl.uniform2f(f.u.uWindow, ...this.window);
+    gl.uniform3f(f.u.uAir, this.air.r, this.air.g, this.air.b);
+    gl.uniform1f(f.u.uA, this.air.a);
     gl.uniform1f(f.u.p_focus, params.focus);
     gl.uniform1f(f.u.p_omega, params.omega);
     gl.uniform1f(f.u.p_cgain, params.cgain);
+    gl.uniform1f(f.u.p_flat, params.flat);
+    gl.uniform1f(f.u.p_expo, params.expo);
+    gl.uniform1f(f.u.p_gam, params.gam);
     gl.uniform1f(f.u.p_dn, params.dn);
     gl.uniform1f(f.u.p_edge, params.edge);
     gl.uniform1f(f.u.p_mono, params.mono);
@@ -225,6 +231,7 @@ export class FogPipeline implements FramePipeline {
     gl.uniform1f(f.u.uSplit, split);
     gl.uniform1f(f.u.uLineW, this.lineW());
     gl.uniform1f(f.u.uOff, off ? 1 : 0);
+    gl.uniform1f(f.u.uStr, clamp(strength, 0, 1));
     this.draw();
 
     return true;
