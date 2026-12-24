@@ -20,7 +20,10 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 - Route weather for example route presets (route inputs start empty), hourly fog forecast samples on the forecast map, and departure comparison; planner percentages are shares of route forecast samples, not probabilities
 - Dashcam recording with burned-in time, speed, image status, and RAAHVUE overlay
 - English UI plus installable PWA
-- Keyboard on desktop: Space hold original, C compare, M voice mute, H HUD mirror
+- Road Sketch preset (key 0): simplified luminance bands with ink outlines and amber lane ridges from the real image — not object detection; WebGL only
+- Fullscreen cockpit button (key F) with best-effort landscape lock for dash mounts; honest toast where the browser has no element fullscreen
+- Preset exposure/gamma/flatten values are consumed by both the WebGL shader and the CPU fallback
+- Keyboard on desktop: Space hold original, C compare, M voice mute, H HUD mirror, F fullscreen, 0 Road Sketch
 - Landing puts the real camera, foggy road photo test, and route weather first
 - Live rear camera, photo/video testing, compare wipe, Pro Lab, capture, and PWA offline shell
 

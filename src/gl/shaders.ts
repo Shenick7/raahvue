@@ -141,6 +141,10 @@ uniform float p_glare;
 uniform float p_shadow;
 uniform float p_sharp;
 uniform float p_warm;
+uniform float p_flat;
+uniform float p_expo;
+uniform float p_gam;
+uniform float p_toon;
 uniform float uCompare;
 uniform float uSplit;
 uniform float uLineW;
@@ -268,13 +272,35 @@ void main(){
   float confidence = (0.12 + 0.88 * daylight) * (1.0 - smoothstep(0.68, 0.96, mean));
   float bound = max(0.01, min(0.16, 0.60 * headroom));
   Yo += confidence * correction / (1.0 + abs(correction) / bound);
+  // Mean flattening (preset flat): pull the local mean part-way toward
+  // mid-grey so a bright fog bank and a dark verge share one readable
+  // range. Bounded and lit-gated; complements, not repeats, the
+  // dark-channel recovery above.
+  Yo += (mix(mean, 0.42, clamp(p_flat, 0.0, 1.0)) - mean) * 0.18 * p_omega * lit;
+  Yo = clamp(Yo, 0.0, 1.0);
   // Add the same delta to all channels. Preserve signal colours and
   // prevent one channel clipping before the others.
   float floorRGB = min(I.r, min(I.g, I.b));
   float peakRGB = max(I.r, max(I.g, I.b));
   vec3 K = I + vec3(clamp(Yo - Y, -floorRGB, 1.0 - peakRGB));
   K = mix(K, vec3(lum(K)), p_mono);
-  if (p_edge > 0.001) {
+  // Exposure/gamma from the preset, half strength so the tuned
+  // night-fog balance is lifted, not washed out. Off preset is 1/1.
+  float expo = 1.0 + (p_expo - 1.0) * 0.5;
+  float gam = 1.0 + (p_gam - 1.0) * 0.5;
+  K = pow(clamp(K * expo, 0.0, 1.0), vec3(gam));
+  if (p_toon > 0.001) {
+    // Road Sketch abstraction (clean-room): soft luminance bands
+    // flatten texture into readable shapes. Not object detection —
+    // a vehicle stays a simplified shape from the real image.
+    float yk = lum(K);
+    float levels = 9.0;
+    float scaled = yk * levels;
+    float band = (floor(scaled) + smoothstep(0.35, 0.65, fract(scaled))) / levels;
+    K = clamp(K * (band / max(yk, 0.02)), 0.0, 1.0);
+    K = clamp(vec3(band) + (K - vec3(band)) * 1.15, 0.0, 1.0);
+  }
+  if (p_edge > 0.001 || p_toon > 0.001) {
     float s = 1.5;
     float tl = L(vec2(-s, s)), tc = L(vec2(0.0, s)), tr = L(vec2(s, s));
     float ml = L(vec2(-s, 0.0)), mr = L(vec2(s, 0.0));
@@ -289,6 +315,14 @@ void main(){
       K += vec3(clamp(delta, -min(K.r, min(K.g, K.b)), 1.0 - max(K.r, max(K.g, K.b))));
     } else {
       K = mix(K, vec3(1.0, 0.82, 0.15), e * p_edge);
+    }
+    if (p_toon > 0.001) {
+      // Ink strong outlines; paint bright thin ridges (lane paint)
+      // amber. Both come from the real image, nothing is invented.
+      float ink = smoothstep(0.25, 0.60, mag) * lit * 0.7;
+      K = mix(K, vec3(0.02), ink);
+      float ridge = smoothstep(0.03, 0.07, mid) * lit * 0.45;
+      K = mix(K, vec3(1.0, 0.82, 0.15), ridge);
     }
   }
 

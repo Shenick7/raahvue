@@ -206,6 +206,8 @@ export async function boot(): Promise<void> {
   $("btnScenes").addEventListener("click", () => openSheet("sceneSheet"));
   $("btnScenesDesk").addEventListener("click", () => openSheet("sceneSheet"));
   $("btnTune").addEventListener("click", () => openSheet("tune"));
+  $("btnFullscreen").addEventListener("click", () => void toggleFullscreen());
+  $("btnFullscreenDesk").addEventListener("click", () => void toggleFullscreen());
   $("btnAbout").addEventListener("click", () => openAbout(false));
   $("btnAboutDesk").addEventListener("click", () => openAbout(false));
   $("btnCloseAbout").addEventListener("click", closeSheets);
@@ -367,11 +369,13 @@ export async function boot(): Promise<void> {
       "7": "amber",
       "8": "off",
       "9": "focus",
+      "0": "sketch",
     };
     if (map[e.key]) setPreset(map[e.key]);
     if (e.key === "c" || e.key === "C") toggleCompare();
     if (e.key === "t" || e.key === "T") openSheet("tune");
     if (e.key === "h" || e.key === "H") toggleHud();
+    if (e.key === "f" || e.key === "F") void toggleFullscreen();
     if (e.key === "m" || e.key === "M") toggleVoice();
     if (e.key === " ") {
       e.preventDefault();
@@ -648,7 +652,7 @@ export async function boot(): Promise<void> {
       const host = $(hostId);
       host.innerHTML = "";
       PRESET_META.forEach((m) => {
-        if (pipeline instanceof BasicPipeline && m.id === "lane") return;
+        if (pipeline instanceof BasicPipeline && (m.id === "lane" || m.id === "sketch")) return;
         const b = document.createElement("button");
         b.textContent = presetLabel(m.id);
         b.title = m.hint;
@@ -1140,6 +1144,7 @@ export async function boot(): Promise<void> {
       rain: "rainGlare",
       lane: "laneAssist",
       amber: "amberNight",
+      sketch: "roadSketch",
       off: "off",
     };
     return t(keys[id] ?? "smartAuto");
@@ -1225,7 +1230,7 @@ export async function boot(): Promise<void> {
       if (!saved) return;
       if (saved.preset && (saved.preset === "custom" || PRESET_META.some(m => m.id === saved.preset))) preset = saved.preset;
       if (saved.p) params = applyTune({ ...params, ...saved.p }, saved.preset === "custom" || saved.preset === "auto");
-      if (pipeline instanceof BasicPipeline && preset === "lane") preset = "auto";
+      if (pipeline instanceof BasicPipeline && (preset === "lane" || preset === "sketch")) preset = "auto";
       if (typeof saved.split === "number") split = clamp(saved.split, 0.04, 0.96);
       if (typeof saved.compare === "boolean") compare = saved.compare;
       if (typeof saved.hazards === "boolean") hazards = saved.hazards;
@@ -1243,6 +1248,29 @@ export async function boot(): Promise<void> {
     toastEl.textContent = msg;
     toastEl.classList.remove("hidden");
     window.setTimeout(() => toastEl.classList.add("hidden"), 1800);
+  }
+
+  async function toggleFullscreen(): Promise<void> {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        try { screen.orientation.unlock(); } catch { /* not locked */ }
+      } else {
+        // Fullscreen the cockpit, then try to lock landscape for a
+        // dash mount. Both best-effort: iPhone Safari has no element
+        // fullscreen, and orientation lock needs fullscreen first.
+        await app.requestFullscreen({ navigationUI: "hide" } as FullscreenOptions);
+        try {
+          await (screen.orientation as ScreenOrientation & {
+            lock?: (o: string) => Promise<void>;
+          }).lock?.("landscape");
+        } catch { /* rotate manually */ }
+        void acquireWake();
+      }
+      bumpIdle();
+    } catch {
+      toast(t("fullscreenFail"));
+    }
   }
 
   async function acquireWake(): Promise<void> {
@@ -1306,6 +1334,7 @@ export async function boot(): Promise<void> {
       forecastRoute: () => suite.setView("route"),
       toggleDashcam: () => toggleDashcam(),
       openTune: () => openSheet("tune"),
+      toggleFullscreen: () => toggleFullscreen(),
       snapshot: () => takeSnap(false),
       getState: () => ({
         preset,

@@ -169,6 +169,12 @@ export class BasicPipeline implements FramePipeline {
         kr = mix(kr, luma, params.mono);
         kg = mix(kg, luma, params.mono);
         kb = mix(kb, luma, params.mono);
+        // Preset exposure/gamma at half strength, matching WebGL.
+        const expo = 1 + (params.expo - 1) * 0.5;
+        const gam = 1 + (params.gam - 1) * 0.5;
+        kr = Math.pow(clamp(kr * expo, 0, 1), gam);
+        kg = Math.pow(clamp(kg * expo, 0, 1), gam);
+        kb = Math.pow(clamp(kb * expo, 0, 1), gam);
         const s = clamp(mixStrength, 0, 1);
         const outR = clamp(kr, 0, 1);
         const outG = clamp(kg, 0, 1) * (1 - 0.16 * params.warmth);

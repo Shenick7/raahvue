@@ -275,3 +275,12 @@ console.log("Camera, media, voice, and dashcam HUD checks passed");
   assert.deepEqual(roadSlice({geometry},points[0],a),[[0,0],[a.lat,a.lon]]);
   console.log("Road bends retained between interpolated samples on new and cached routes");
 }
+
+const {PRESETS, PRESET_META} = await import("../src/presets.ts");
+// Road Sketch is the only abstraction preset; every preset carries
+// finite exposure/gamma/flatten values the shader now consumes.
+assert.equal(PRESETS.sketch.toon, 1);
+assert.ok(Object.entries(PRESETS).every(([id,p]) => id === "sketch" || p.toon === 0));
+assert.ok(Object.values(PRESETS).every(p => [p.expo,p.gam,p.flat,p.toon].every(Number.isFinite)));
+assert.ok(PRESET_META.some(m => m.id === "sketch"));
+console.log("Road Sketch preset checks passed");
