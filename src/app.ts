@@ -221,13 +221,13 @@ export async function boot(): Promise<void> {
   };
   const toggleHazards = () => {
     hazards = !hazards;
-    if (hazards) {
-      copilot.startMl();
-      copilot.retryMlIfOffline();
-    }
     copilot.reset();
     tracks = [];
     copilot.hazardsOn = hazards;
+    if (!hazards) { ar.hidden = true; ar.width = 1; }
+    if (hazards && source) copilot.startMl();
+    else voice.cancel();
+    updateTelemetry();
     persist();
     syncUi();
     bumpIdle();
@@ -380,7 +380,13 @@ export async function boot(): Promise<void> {
   });
 
   document.addEventListener("visibilitychange", () => {
+    copilot.reset();
+    tracks = [];
+    cameraTime = -1;
+    renderFailedAt = 0;
     if (document.visibilityState === "visible" && source) {
+      if (hazards) copilot.startMl();
+      pipeline.resetTemporal();
       void acquireWake();
       if (source.element instanceof HTMLVideoElement) void source.element.play().catch(() => undefined);
     }
@@ -388,15 +394,43 @@ export async function boot(): Promise<void> {
 
   window.addEventListener("pagehide", goHome);
   window.addEventListener("online", () => {
-    if (hazards && copilot.aiStatus === "offline") copilot.startMl();
+    if (source && !document.hidden && hazards && copilot.aiStatus === "offline") copilot.startMl();
   });
   requestAnimationFrame(loop);
   exposeTestApi();
 
   let previousFrame = 0;
+  let cameraTime = -1;
+  let lastProgress = 0;
+  let renderFailedAt = 0;
+  let retryPlayback = false;
+  const mobile = matchMedia("(pointer: coarse)").matches;
+  function stalled(message: string) {
+    goHome();
+    landErr.textContent = message;
+  }
   function loop(now: number): void {
     requestAnimationFrame(loop);
-    if (!source) return;
+    if (!source || document.hidden) return;
+    // Avoid doing a full multipass render at the screen's 60/120 Hz
+    // when the camera supplies only 24–30 frames per second.
+    if (source.kind === "camera" || source.kind === "video") {
+      const interval = pipeline instanceof BasicPipeline ? 64 : mobile ? 40 : 32;
+      if (now - previousFrame < interval) return;
+    }
+    if (source.kind === "camera") {
+      if (vid.currentTime !== cameraTime) {
+        cameraTime = vid.currentTime;
+        lastProgress = now;
+        retryPlayback = false;
+      } else if (now - lastProgress > 4000) {
+        stalled("Camera stopped updating. Start the camera again to retry.");
+        return;
+      } else if (now - lastProgress > 1200 && !retryPlayback) {
+        retryPlayback = true;
+        void vid.play().catch(() => undefined);
+      }
+    }
     speed.expire();
     source.tick?.(now);
     const dt = Math.min(150, now - previousFrame);
@@ -413,6 +447,11 @@ export async function boot(): Promise<void> {
       console.error(err);
     }
     if (!ok) {
+      renderFailedAt ||= now;
+      if (now - renderFailedAt > 4000) {
+        stalled("Preview interrupted. Reopen the camera or file to retry.");
+        return;
+      }
       tracks = [];
       $("alertBanner").classList.add("hidden");
       $("condLabel").textContent = "Waiting for video";
@@ -420,6 +459,7 @@ export async function boot(): Promise<void> {
       drawOverlay(ar, canvas, [], { hazards: false, hud, demo: source.kind === "demo" });
       return;
     }
+    renderFailedAt = 0;
     fpsCount++;
 
     if (source.kind === "demo") {
@@ -431,16 +471,21 @@ export async function boot(): Promise<void> {
       lastRouteFetch = now;
       void route.updateLive(speed.fix, Date.now()).then(() => updateRoutePill());
     }
-    if (now - lastIntel > 90) {
+    if (now - lastIntel > 180) {
       lastIntel = now;
       const wet = source.kind === "demo" ? demo.wetHint() : false;
-      const reading = copilot.analyze(canvas, pipeline.getStats(), wet, now, suite.currentVisibilityM?.() ?? null);
+      const reading = copilot.analyze(source.element, pipeline.getStats(), wet, now, suite.currentVisibilityM?.() ?? null);
       tracks = reading.tracks;
       visibility = reading.visibility;
       updateTelemetry();
       maybeSpeak();
     }
-    drawOverlay(ar, canvas, tracks, { hazards, hud, demo: source.kind === "demo" });
+    // Do not clear and repaint a full retina canvas on every camera frame.
+    if (tracks.length || !ar.hidden) {
+      ar.hidden = tracks.length === 0;
+      if (!ar.hidden) drawOverlay(ar, canvas, tracks, { hazards, hud, demo: source.kind === "demo" });
+      else ar.width = 1;
+    }
 
     if (now - fpsT >= 500) {
       lastFps = Math.round((fpsCount * 1000) / (now - fpsT));
@@ -530,10 +575,7 @@ export async function boot(): Promise<void> {
   function enterApp(): void {
     landing.classList.add("hidden");
     app.classList.remove("hidden");
-    if (hazards) {
-      copilot.startMl();
-      if (copilot.aiStatus === "offline") copilot.retryMlIfOffline();
-    }
+    if (hazards) copilot.startMl();
     copilot.hazardsOn = hazards;
     updateCamTools();
     closeSheets();
@@ -599,9 +641,13 @@ export async function boot(): Promise<void> {
 
   function stopSource(): void {
     session++;
+    cameraTime = -1;
+    renderFailedAt = 0;
     if (preset === "auto") params = autoTarget(0.4, 0.4, 0.1, params.scale);
     gpsRequested = false;
     copilot.reset();
+    ar.hidden = true;
+    ar.width = 1;
     voice.cancel();
     lastIntel = -Infinity;
     $("alertBanner").classList.add("hidden");
@@ -710,6 +756,9 @@ export async function boot(): Promise<void> {
     });
     $("btnCompare").classList.toggle("on", compare);
     $("btnCompareDesk").classList.toggle("on", compare);
+    for (const id of ["btnHazard", "btnHazardDesk"]) {
+      $(id).setAttribute("aria-pressed", String(hazards));
+    }
     $("btnHazard").classList.toggle("on", hazards);
     $("btnHazardDesk").classList.toggle("on", hazards);
     $("btnVoice").classList.toggle("on", voice.enabled);
@@ -823,12 +872,12 @@ export async function boot(): Promise<void> {
     $("condLabel").textContent = mode;
     const modelText =
       copilot.aiStatus === "ml"
-        ? "Object model on (experimental)"
+        ? "Labels · beta"
         : copilot.aiStatus === "loading"
-          ? "Object model loading… light patterns only"
+          ? "Loading labels…"
           : copilot.aiStatus === "offline"
-            ? "Object model offline — light patterns only"
-            : "Light patterns only — no object model";
+            ? "Labels offline"
+            : "Labels off";
     const statusLabel = sourceStatusLabel();
     $("visLabel").textContent = hazards ? modelText : statusLabel;
     const spd = speed.speedKmh;
@@ -850,7 +899,7 @@ export async function boot(): Promise<void> {
       : [];
     log.innerHTML = rows.length
       ? rows.slice(0, 6).map((row) => `<li>${row}</li>`).join("")
-      : `<li>${hazards ? t("noHazards") : "Detection off"}</li>`;
+      : `<li>${hazards ? (copilot.aiStatus === "ml" ? "No labels" : modelText) : "Detection off"}</li>`;
     const dot = $("aiDot");
     dot.hidden = !hazards;
     dot.className = "ai-dot " + copilot.aiStatus;
@@ -875,7 +924,7 @@ export async function boot(): Promise<void> {
       prevCondition,
       alerts,
     });
-    if (phrase && hazards) voice.speak(phrase);
+    if (phrase && hazards && copilot.aiStatus === "ml") voice.speak(phrase);
     prevCondition = visibility.condition;
   }
 
@@ -1000,6 +1049,7 @@ export async function boot(): Promise<void> {
       await camera.cycleCamera();
       if (session !== id) return;
       copilot.reset();
+      if (hazards) copilot.startMl();
       tracks = [];
       source = camera.asSource();
       pipeline.resetTemporal();
@@ -1204,7 +1254,7 @@ export async function boot(): Promise<void> {
     window.clearTimeout(idleTimer);
     idleTimer = window.setTimeout(() => {
       const sheetOpen = SHEETS.some((s) => $(s).classList.contains("open"));
-      if (!sheetOpen && !draggingWipe) app.classList.add("idle");
+      if (source?.kind !== "camera" && !sheetOpen && !draggingWipe) app.classList.add("idle");
     }, 5200);
   }
 
@@ -1228,7 +1278,7 @@ export async function boot(): Promise<void> {
       if (pipeline instanceof BasicPipeline && preset === "lane") preset = "auto";
       if (typeof saved.split === "number") split = clamp(saved.split, 0.04, 0.96);
       if (typeof saved.compare === "boolean") compare = saved.compare;
-      if (typeof saved.hazards === "boolean") hazards = saved.hazards;
+      // Detection requires an explicit opt-in on each new visit.
       if (typeof saved.hud === "boolean") hud = saved.hud;
       if (typeof saved.strength === "number") strength = clamp(saved.strength, 0, 1);
       if (preset !== "auto" && preset !== "custom") {
@@ -1276,9 +1326,7 @@ export async function boot(): Promise<void> {
         placeWipe();
       },
       setHazards: (on: boolean) => {
-        hazards = on;
-        copilot.hazardsOn = hazards;
-        syncUi();
+        if (hazards !== on) toggleHazards();
       },
       setVoice: (on: boolean) => {
         if (source?.kind === "demo") voice.setSuppressed(true);

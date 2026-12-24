@@ -115,7 +115,7 @@ const EN: Dict = {
   aboutTitle: "About RaahVue",
   aboutBody: "Compare the filtered image with the original. Experimental object labels can miss or misidentify people and vehicles.",
   aboutSafety: "Filters may amplify glare and noise. A missing label does not mean the road is clear. Use while parked or as a passenger.",
-  aboutModel: "Turn on Hazard to load the object model. Without it, only light patterns are marked.",
+  aboutModel: "Hazard loads experimental object labels on this device. While loading or offline, no labels are shown. Missing labels never mean a clear road.",
   routeDisclaimer: "Camera video stays on this device. Route searches send place names and route points to Open-Meteo and endpoints to OSRM, including GPS coordinates if selected. Map providers receive tile requests. The last forecast is stored locally. Route ahead uses rounded GPS coordinates.",
   tuneNote: "Smart Auto keeps these moving. Open Pro Lab only when you want manual control.",
   condDense: "DENSE FOG",

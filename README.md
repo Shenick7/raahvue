@@ -6,10 +6,9 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 
 ## Features
 
-- WebGL2 pipeline with WebGL1 fallback, Dark Channel Prior dehaze, inverse-detail local contrast, and Smart Auto scene tuning
+- WebGL2 pipeline with WebGL1 fallback, bounded dark-channel recovery, adaptive local contrast, and Smart Auto scene tuning
 - Dense Fog default with a live Strength slider, Before/After compare on by default, Hold for Original, and a one-tap foggy road photo test
-- On-device object detection (COCO-SSD, loaded in the background) with a CV fallback that never blocks the app
-- Tail-light / brake-light pair tracking and oncoming high-beam lock, even when the ML model is offline
+- On-device object detection (COCO-SSD, loaded in the background) in a dedicated worker with a loading timeout
 - Automotive AR corner brackets with class labels and green / amber / red proximity
 - Image contrast status and optional GPS or simulated speed
 - Opt-in Route Visibility Ahead hourly forecast from Open-Meteo
@@ -42,7 +41,7 @@ npm run preview
 
 ## Attribution
 
-Weather forecasts and geocoding use the free Open-Meteo API with no key. Road geometry uses the public OSRM router; when road routing is unavailable, distance/time are not shown and a direct corridor is used only for forecast samples. Rain radar uses the public RainViewer Weather Maps API. Map tiles come from OpenStreetMap.de, with OpenStreetMap.org and OpenStreetMap.fr as free fallbacks. Optional object detection loads the public TensorFlow.js COCO-SSD model and falls back to on-device CV if that download fails. None of these services require an API key or a paid plan. If a free endpoint is offline or rate-limited, RaahVue keeps the camera, hazards, and dashcam running and uses cached or listed route data.
+Weather forecasts and geocoding use the free Open-Meteo API with no key. Road geometry uses the public OSRM router; when road routing is unavailable, distance/time are not shown and a direct corridor is used only for forecast samples. Rain radar uses the public RainViewer Weather Maps API. Map tiles come from OpenStreetMap.de, with OpenStreetMap.org and OpenStreetMap.fr as free fallbacks. Optional object detection loads the public TensorFlow.js COCO-SSD model and shows no labels if the download fails. None of these services require an API key or a paid plan. If a free endpoint is offline or rate-limited, RaahVue keeps the camera and dashcam available and uses cached or listed route data.
 
 ## Credits
 

@@ -5,7 +5,7 @@ const server=await preview();
 const browser=await pw.launch({args:["--enable-unsafe-swiftshader"]});
 try {
 for(const [width,height] of [[390,844],[844,390],[1280,800],[375,812]]){
-const ctx=await browser.newContext({viewport:{width,height}});
+const ctx=await browser.newContext({viewport:{width,height},hasTouch:width<900});
 const page=await ctx.newPage();
 const errors=[];
 page.on("pageerror",e=>errors.push(e.message));
@@ -88,9 +88,33 @@ const result=await page.evaluate(async()=>{
     g.drawImage(canvas,0,0,320,180);
     levels[mode]=[160,189,219,276].map(x=>g.getImageData(x,90,1,1).data[1]);
   }
-  return {zero,samples,raw,auto,levels,focus,stable,repeated,wipe,version:api.getState().gl.version};
+  // Low-amplitude sensor grain beside a broad bright patch. At full
+  // strength neither a white plateau nor high-amplitude speckle is useful.
+  const grain=paint.createImageData(320,180);
+  let seed=41;
+  for(let i=0;i<320*180;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const v=(i%320<180?90:214)+(seed%7)-3;
+    grain.data.set([v,v,v,255],4*i);
+  }
+  paint.putImageData(grain,0,0);
+  const noisy=new DataTransfer();
+  noisy.items.add(new File([await new Promise(r=>lamp.toBlob(r))],"grain.png",{type:"image/png"}));
+  input.files=noisy.files;
+  input.dispatchEvent(new Event("change"));
+  for(let i=0;i<20;i++)await frame();
+  api.setCompare(false);api.setStrength(1);api.setPreset("dense");
+  for(let i=0;i<8;i++)await frame();
+  g.drawImage(canvas,0,0,320,180);
+  const patch=(x)=>Array.from(g.getImageData(x,50,64,64).data).filter((_,i)=>i%4===1);
+  const dark=patch(48),bright=patch(220);
+  const average=a=>a.reduce((n,v)=>n+v,0)/a.length;
+  const mean=average(dark);
+  const noise=Math.sqrt(average(dark.map(v=>(v-mean)**2)));
+  return {noise,peak:average(bright),zero,samples,raw,auto,levels,focus,stable,repeated,wipe,version:api.getState().gl.version};
 });
 console.log("SYNTHETIC",width,JSON.stringify(result));
+assert.ok(result.noise < 6 && result.peak < 248 && result.peak > 120,"grain or highlight regression");
 if(width===844)assert.equal(result.version,0);
 for (const values of Object.values(result.levels)) assert.ok(values.every((v,i)=>i===0||values[i-1]>v),"Lamp brightness inverted: "+values);
 assert.deepEqual(result.zero,result.raw);
@@ -125,6 +149,66 @@ await page.evaluate(()=>document.querySelector("#btnInfoChrome").click());
 await page.waitForSelector("#about.open");
 await page.evaluate(()=>document.querySelector('button[data-view="cockpit"]').click());
 await page.waitForFunction(()=>document.body.dataset.view==="cockpit"&&!document.querySelector("#about").classList.contains("open")&&document.querySelector("#sheetBackdrop").classList.contains("hidden"));
+if(width===1280){
+  await ctx.setOffline(false);
+  await page.evaluate(()=>window.__clearlane.setHazards(true));
+  await page.waitForFunction(()=>["ml","offline"].includes(window.__clearlane.getState().aiStatus),null,{timeout:20000});
+  console.log("MODEL availability",await page.evaluate(()=>window.__clearlane.getState().aiStatus));
+  await page.evaluate(()=>window.__clearlane.setHazards(false));
+}
+if(width===390 || width===844){
+  await page.evaluate(()=>{
+    document.querySelector("#btnHome").click();
+    const scene=document.createElement("canvas");
+    scene.width=320;scene.height=180;
+    const g=scene.getContext("2d");
+    let tick=0;
+    const paint=()=>{
+      g.fillStyle="#222";g.fillRect(0,0,320,180);
+      for(let i=0;i<10;i++){
+        g.fillStyle=i%2?"red":"white";
+        g.fillRect((tick+i*31)%320,60,16,28);
+      }
+      tick++;
+    };
+    paint();
+    const stream=scene.captureStream(15);
+    const timer=setInterval(paint,67);
+    window.stopPainting=()=>clearInterval(timer);
+    Object.defineProperty(navigator.mediaDevices,"getUserMedia",{value:async()=>stream});
+    document.querySelector("#btnCamera").click();
+  });
+  await page.waitForFunction(()=>window.__clearlane.getState().source==="camera");
+  await page.locator("#btnHazard").click();
+  await page.waitForFunction(()=>window.__clearlane.getState().aiStatus==="offline");
+  await page.waitForTimeout(600);
+  const state=await page.evaluate(()=>window.__clearlane.getState());
+  assert.equal(state.tracks.length,0);
+  assert.equal(state.alerts.length,0);
+  const controls=await page.locator("#camTools").boundingBox();
+  const bar=await page.locator(".strength-bar").boundingBox();
+  assert.ok(controls.y+controls.height<=bar.y,"Camera controls overlap Strength");
+  await page.locator("#btnHazard").click();
+  if(width===390){
+    await ctx.setOffline(false);
+    await page.evaluate(()=>{
+      // Simulate a model download which never returns.
+      window.Worker=class {terminate(){window.workerStopped=true}};
+    });
+    await page.locator("#btnHazard").click();
+    await page.waitForFunction(()=>window.__clearlane.getState().aiStatus==="loading");
+    await page.locator("#btnCompare").click();
+    await page.locator("#btnHazard").click();
+    assert.ok(await page.evaluate(()=>window.workerStopped));
+    await page.evaluate(()=>{
+      window.stopPainting();
+      Object.defineProperty(document.querySelector("#vid"),"currentTime",{get:()=>3});
+    });
+    await page.waitForFunction(()=>document.querySelector("#landErr").textContent.includes("stopped updating"));
+    assert.equal(await page.evaluate(()=>window.__clearlane.getState().source),null);
+  }
+  console.log("PASS camera, overlay and controls",width);
+}
 assert.deepEqual(errors,[]);
 console.log("PASS filters, failed upload, offline photo, planner and Info dismissal",width,height);
 await ctx.close();

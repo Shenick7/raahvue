@@ -71,10 +71,11 @@ export class CameraSession {
     if (opts?.facing) this.deviceId = null;
     if (opts?.facing) this.facing = opts.facing;
     if (opts?.deviceId) this.deviceId = opts.deviceId;
+    const mobile = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     const preferred: MediaTrackConstraints = {
-      width: { ideal: 1920 },
-      height: { ideal: 1080 },
-      frameRate: { ideal: 30 },
+      width: { ideal: mobile ? 1280 : 1920 },
+      height: { ideal: mobile ? 720 : 1080 },
+      frameRate: { ideal: mobile ? 24 : 30 },
     };
     if (this.deviceId) preferred.deviceId = { exact: this.deviceId };
     else preferred.facingMode = { ideal: this.facing };
