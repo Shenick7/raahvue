@@ -103,7 +103,7 @@ const EN: Dict = {
   scanning: "Scanning…",
   noHazards: "No detections",
   demoTag: "SIMULATED",
-  noForecast: "Open Route for a forecast.",
+  noForecast: "No forecast loaded yet. Choose a route to see one.",
   forecastUnavailable: "Forecast unavailable. Refresh Route.",
   plannerNoData: "No recommendation. Refresh Route for road directions and complete hourly weather.",
   plannerWindowUnavailable: "Forecast unavailable for this window",
