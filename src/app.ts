@@ -715,6 +715,7 @@ export async function boot(): Promise<void> {
         b.textContent = presetLabel(m.id);
         b.title = m.hint;
         if (m.id === "focus") b.dataset.hint = pipeline instanceof BasicPipeline ? "Local contrast · basic mode" : "Continuous edges · natural colour";
+        if (m.id === "beam") b.dataset.hint = m.hint;
         b.dataset.preset = m.id;
         b.dataset.testid = (hostId === "presets" ? "preset-" : "rail-preset-") + m.id;
         b.addEventListener("click", () => {
@@ -764,7 +765,7 @@ export async function boot(): Promise<void> {
       b.setAttribute("aria-pressed", String(b.dataset.preset === preset));
     });
     const modeLabel = preset === "custom" ? t("custom") : presetLabel(preset);
-    $("btnMode").textContent = modeLabel;
+    $("btnMode").textContent = preset === "beam" ? t("nightBeamShort") : modeLabel;
     $("btnMode").setAttribute("aria-label", "Change filter. Current filter " + modeLabel);
     document.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => {
       const id = b.dataset.preset as PresetId | undefined;
@@ -1202,6 +1203,7 @@ export async function boot(): Promise<void> {
       auto: "smartAuto",
       light: "lightFog",
       dense: "denseFogMode",
+      beam: "nightBeam",
       night: "nightBoost",
       rain: "rainGlare",
       lane: "laneAssist",
@@ -1290,7 +1292,7 @@ export async function boot(): Promise<void> {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null") as Saved | null;
       if (!saved) return;
       if (saved.preset && (saved.preset === "custom" || PRESET_META.some(m => m.id === saved.preset))) preset = saved.preset;
-      if (saved.p) params = applyTune({ ...params, ...saved.p }, saved.preset === "custom" || saved.preset === "auto");
+      if (saved.p) params = applyTune({ ...params, ...saved.p, beam: saved.p.beam ?? params.beam ?? 0 }, saved.preset === "custom" || saved.preset === "auto");
       if (pipeline instanceof BasicPipeline && preset === "lane") preset = "auto";
       if (typeof saved.split === "number") split = clamp(saved.split, 0.04, 0.96);
       if (typeof saved.compare === "boolean") compare = saved.compare;

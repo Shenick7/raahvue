@@ -144,6 +144,7 @@ uniform float p_glare;
 uniform float p_shadow;
 uniform float p_sharp;
 uniform float p_warm;
+uniform float p_beam;
 uniform float uCompare;
 uniform float uSplit;
 uniform float uLineW;
@@ -308,6 +309,48 @@ void main(){
   Yo += p_shadow * 0.42 * Yo * (1.0 - clamp(Yo, 0.0, 1.0)) * (1.0 - clamp(Yo, 0.0, 1.0));
   Yo -= p_glare * 0.14 * clamp(Yo, 0.0, 1.0) * clamp(Yo, 0.0, 1.0) * clamp(Yo, 0.0, 1.0);
 
+  // Night high-beam + rain-glare path. Uses the 1/16-res wide field so
+  // broad white LED halos roll off without punching grey holes, while
+  // red/amber traffic lamps keep their chroma.
+  if (p_beam > 0.001) {
+    float satBeam = (max(I.r, max(I.g, I.b)) - min(I.r, min(I.g, I.b))) / max(Y, 0.04);
+    // Warm-white LEDs still read as glare; only saturated red/amber lamps are spared.
+    float redAmber = smoothstep(0.12, 0.32, I.r - I.b) * smoothstep(0.18, 0.42, satBeam);
+    float whiteLed = (1.0 - smoothstep(0.38, 0.68, satBeam)) * (1.0 - redAmber);
+    float core = max(lamp, smoothstep(0.78, 0.94, Y));
+    float halo = whiteLed * smoothstep(0.26, 0.62, Y) * (1.0 - 0.50 * core);
+    // Soft highlight knee: compress bloom while keeping brighter pixels brighter.
+    float knee = 0.30;
+    float over = max(Yo - knee, 0.0);
+    float rolled = knee + over / (1.0 + 5.6 * p_beam * halo * over);
+    Yo = mix(Yo, rolled, p_beam * halo);
+    float bloom = max(wide - mix(mean, wide, 0.35), 0.0);
+    Yo -= p_beam * 0.16 * halo * bloom * (1.0 - core);
+    // Keep lamp cores and the bloom shoulder ordered so headlights never invert.
+    Yo = max(Yo, Y * mix(0.56, 0.86, core));
+
+    // Wet windshield streaks and wet-road specular sit in the lower frame,
+    // brighter than the local mean, and low-chroma. Lane paint keeps contrast.
+    float roadBand = 1.0 - smoothstep(0.40, 0.76, v.y);
+    float spec = whiteLed * roadBand * smoothstep(0.30, 0.64, Y) * smoothstep(0.014, 0.10, Y - mean);
+    spec *= (1.0 - 0.70 * structure) * (1.0 - redAmber);
+    float specOver = max(Yo - mix(mean, wide, 0.42), 0.0);
+    Yo -= p_beam * 0.46 * spec * specOver / (1.0 + 2.8 * specOver);
+    Yo = max(Yo, Y * 0.58);
+
+    // Lift dark shoulders, dividers, and lane paint beside bright beams.
+    // Directional pre-denoise already ran; gate lift so sensor grain and
+    // indoor clearTex edges do not blotch.
+    float nearBeam = smoothstep(0.12, 0.38, max(wide, mean));
+    float darkPix = 1.0 - smoothstep(0.05, 0.24, Y);
+    float grainSafe = 1.0 - smoothstep(0.010, 0.038, abs(Y - mean));
+    float liftMask = darkPix * nearBeam * (1.0 - 0.50 * lamp) * mix(1.0, 0.52, clearTex);
+    float room = max(0.0, 0.36 - Yo);
+    Yo += p_beam * 0.58 * liftMask * room * (0.32 + 0.68 * grainSafe);
+    float laneLift = structure * darkPix * nearBeam * (1.0 - 0.40 * clearTex);
+    Yo += p_beam * 0.10 * laneLift * max(0.0, mean - Y + 0.04);
+  }
+
   if (p_sharp > 0.001) {
     float hp = Y - 0.25 * (L(vec2(1.0, 0.0)) + L(vec2(-1.0, 0.0)) + L(vec2(0.0, 1.0)) + L(vec2(0.0, -1.0)));
     Yo += p_sharp * clamp(hp, -0.032, 0.032) * lit * structure * dirBoost * (1.0 - 0.65 * clearTex);
@@ -343,6 +386,13 @@ void main(){
   float peakK = max(K.r, max(K.g, K.b));
   K *= peakK > 1.0 ? 1.0 / peakK : 1.0;
   K = max(K, vec3(0.0));
+  if (p_beam > 0.001) {
+    float redAmber = smoothstep(0.10, 0.28, I.r - I.b);
+    vec3 keep = I * (lum(K) / max(Y, 0.02));
+    K = mix(K, keep, redAmber * p_beam * 0.74);
+    float peakKeep = max(K.r, max(K.g, K.b));
+    K *= peakKeep > 1.0 ? 1.0 / peakKeep : 1.0;
+  }
   K = mix(K, vec3(lum(K)), p_mono);
 
   if (p_edge > 0.001) {

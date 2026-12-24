@@ -8,6 +8,7 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 
 - WebGL2 pipeline with WebGL1 fallback, bounded dark-channel recovery, adaptive local contrast, and Smart Auto scene tuning
 - Dense Fog default with a live Strength slider, Before/After compare on by default, Hold for Original, and a one-tap foggy road photo test
+- Night High-Beam & Rain Glare mode that rolls off oncoming LED bloom, tames wet-road specular streaks, and lifts dark shoulders and lane markings
 - On-device object detection (COCO-SSD, loaded in the background) in a dedicated worker with a loading timeout
 - Automotive AR corner brackets with class labels and green / amber / red proximity
 - Image contrast status and optional GPS or simulated speed

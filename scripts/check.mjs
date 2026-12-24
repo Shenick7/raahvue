@@ -88,6 +88,18 @@ const {autoTarget} = await import("../src/presets.ts");
   const day = autoTarget(0.1, 0.55, 0.05, 1);
   assert.ok(day.dehaze < 0.45 && day.edge === 0, "clear day stays gentle");
 }
+{
+  const { PRESETS, PRESET_META } = await import("../src/presets.ts");
+  const beam = PRESETS.beam;
+  assert.equal(beam.beam, 1, "night high-beam preset enables the beam path");
+  assert.ok(beam.glare >= 0.85 && beam.shadow >= 0.45 && beam.dn >= 0.7, "high-beam glare, shoulder lift, and denoise");
+  assert.ok(beam.dehaze < 0.4 && beam.omega < 0.4, "high-beam mode stays off the Dense Fog dehazer");
+  assert.equal(PRESETS.dense.beam, 0, "Dense Fog does not take the beam path");
+  assert.equal(PRESETS.night.beam, 0, "Night Boost stays on the existing glare curve");
+  const meta = PRESET_META.find((m) => m.id === "beam");
+  assert.ok(meta && /High-Beam/.test(meta.label) && /Rain Glare/.test(meta.label), "beam preset label names high-beam and rain glare");
+  assert.ok(PRESET_META.findIndex((m) => m.id === "beam") === PRESET_META.findIndex((m) => m.id === "dense") + 1, "beam sits beside Dense Fog");
+}
 const hist = new Uint32Array(64);
 hist[45] = 100;
 assert.equal(contrastWindow(hist)[1], 1);

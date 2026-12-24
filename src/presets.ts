@@ -5,6 +5,7 @@ export const PRESET_META: { id: Exclude<PresetId, "custom">; label: string; hint
   { id: "auto", label: "Smart Auto", hint: "Adapts to haze and light" },
   { id: "light", label: "Light Fog", hint: "Natural color-preserving dehaze" },
   { id: "dense", label: "Dense Fog", hint: "Local-region veil removal and road contrast" },
+  { id: "beam", label: "Night High-Beam & Rain Glare", hint: "Suppress oncoming LED high-beams and wet-road glare; lift shoulders and lane markings" },
   { id: "night", label: "Night Boost", hint: "Shadow lift and glare control" },
   { id: "rain", label: "Rain & Glare", hint: "Wet-road specular taming" },
   { id: "lane", label: "Edge highlight", hint: "Edge accent for lanes and curbs" },
@@ -30,6 +31,7 @@ const BASE: TuneParams = {
   nr: 0.3,
   dn: 0.3,
   mono: 0,
+  beam: 0,
 };
 
 function pack(p: Partial<TuneParams>): TuneParams {
@@ -87,6 +89,25 @@ export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> =
     nr: 0.42,
     dn: 0.50,
     mono: 0,
+  }),
+  beam: pack({
+    focus: 0.24,
+    dehaze: 0.26,
+    contrast: 0.54,
+    glare: 0.90,
+    shadow: 0.52,
+    sharp: 0.26,
+    edge: 0.08,
+    warmth: 0,
+    omega: 0.24,
+    cgain: 3.8,
+    flat: 0.26,
+    expo: 1.20,
+    gam: 0.88,
+    nr: 0.66,
+    dn: 0.76,
+    mono: 0,
+    beam: 1,
   }),
   night: pack({
     dehaze: 0.30,

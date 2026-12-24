@@ -128,12 +128,20 @@ export class BasicPipeline implements FramePipeline {
         const veilPresent = smoothstep(0.14, 0.34, Math.max(mean, wide));
         const fogConf = veilPresent * (0.28 + 0.72 * (1 - smoothstep(0.14, 0.36, sat0)));
         const lamp = smoothstep(0.76, 0.96, Y) * smoothstep(0.025, 0.11, Y - mean);
+        const beamAmt = clamp(params.beam ?? 0, 0, 1);
+        let Ywork = Y;
+        if (beamAmt > 0.001) {
+          // Cheap pre-denoise toward the local mean in flat dark regions so
+          // later shadow lift does not amplify sensor grain.
+          const flatDark = (1 - smoothstep(0.008, 0.030, detail)) * (1 - smoothstep(0.10, 0.32, Y));
+          Ywork = mix(Y, mean, clamp(params.dn, 0, 1) * 0.42 * flatDark);
+        }
         const localA = clamp(Math.max(A, Math.max(mean, wide) * 1.12 + 0.10), 0.42, 0.98);
         const effOmega = omega * (0.30 + 0.70 * fogConf);
         const tMin = mix(0.24, 0.58, lamp);
         let t = clamp(1 - effOmega * 0.92 * Math.min(wide, Math.max(mean * 0.85, dark)) / localA, tMin, 1);
         t = mix(t, 1, lamp * 0.80);
-        const J = mix(Y, (Y - localA) / Math.max(t, 0.20) + localA, effOmega);
+        const J = mix(Ywork, (Ywork - localA) / Math.max(t, 0.20) + localA, effOmega);
         const mJ = mix(mean, (mean - localA) / Math.max(t, 0.20) + localA, effOmega);
         const wJ = mix(wide, (wide - localA) / Math.max(t, 0.20) + localA, effOmega);
         const lit = smoothstep(0.028, 0.15, Math.max(mean, wide));
@@ -151,6 +159,31 @@ export class BasicPipeline implements FramePipeline {
         Yo = mix(Yo, baseY, sky * omega * (1 - lamp) * 0.65);
         Yo += params.shadow * 0.45 * clamp(Yo, 0, 1) * (1 - clamp(Yo, 0, 1)) * (1 - clamp(Yo, 0, 1));
         Yo -= params.glare * 0.14 * clamp(Yo, 0, 1) * clamp(Yo, 0, 1) * clamp(Yo, 0, 1);
+        if (beamAmt > 0.001) {
+          const redAmber = smoothstep(0.12, 0.32, r0 - b0) * smoothstep(0.18, 0.42, sat0);
+          const whiteLed = (1 - smoothstep(0.38, 0.68, sat0)) * (1 - redAmber);
+          const core = Math.max(lamp, smoothstep(0.78, 0.94, Y));
+          const halo = whiteLed * smoothstep(0.26, 0.62, Y) * (1 - 0.50 * core);
+          const over = Math.max(Yo - 0.30, 0);
+          const rolled = 0.30 + over / (1 + 5.6 * beamAmt * halo * over);
+          Yo = mix(Yo, rolled, beamAmt * halo);
+          const bloom = Math.max(wide - mix(mean, wide, 0.35), 0);
+          Yo -= beamAmt * 0.16 * halo * bloom * (1 - core);
+          Yo = Math.max(Yo, Y * mix(0.56, 0.86, core));
+          const roadBand = smoothstep(0.24, 0.60, y / Math.max(1, h - 1));
+          const spec = whiteLed * roadBand * smoothstep(0.30, 0.64, Y) * smoothstep(0.014, 0.10, Y - mean);
+          const specAmt = spec * (1 - 0.70 * (1 - sky)) * (1 - redAmber);
+          const specOver = Math.max(Yo - mix(mean, wide, 0.42), 0);
+          Yo -= beamAmt * 0.46 * specAmt * specOver / (1 + 2.8 * specOver);
+          Yo = Math.max(Yo, Y * 0.58);
+          const nearBeam = smoothstep(0.12, 0.38, Math.max(wide, mean));
+          const darkPix = 1 - smoothstep(0.05, 0.24, Y);
+          const grainSafe = 1 - smoothstep(0.010, 0.038, Math.abs(Y - mean));
+          const liftMask = darkPix * nearBeam * (1 - 0.50 * lamp) * mix(1, 0.52, clearTex);
+          Yo += beamAmt * 0.58 * liftMask * Math.max(0, 0.36 - Yo) * (0.32 + 0.68 * grainSafe);
+          const laneLift = (1 - sky) * darkPix * nearBeam * (1 - 0.40 * clearTex);
+          Yo += beamAmt * 0.10 * laneLift * Math.max(0, mean - Y + 0.04);
+        }
         if (params.focus > 0) {
           const d = J - mJ;
           const amount = Math.min(1, Math.abs(d) / 0.045) * lit * (1 - 0.5 * clearTex);
@@ -185,6 +218,20 @@ export class BasicPipeline implements FramePipeline {
           kr /= peak;
           kg /= peak;
           kb /= peak;
+        }
+        if (beamAmt > 0.001) {
+          const redAmber = smoothstep(0.10, 0.28, r0 - b0);
+          const yk = 0.299 * kr + 0.587 * kg + 0.114 * kb;
+          const keep = yk / Math.max(Y, 0.02);
+          kr = mix(kr, r0 * keep, redAmber * beamAmt * 0.74);
+          kg = mix(kg, g0 * keep, redAmber * beamAmt * 0.74);
+          kb = mix(kb, b0 * keep, redAmber * beamAmt * 0.74);
+          const peakKeep = Math.max(kr, kg, kb);
+          if (peakKeep > 1) {
+            kr /= peakKeep;
+            kg /= peakKeep;
+            kb /= peakKeep;
+          }
         }
         const luma = 0.299 * kr + 0.587 * kg + 0.114 * kb;
         kr = mix(kr, luma, params.mono);
