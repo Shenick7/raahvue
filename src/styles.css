@@ -236,7 +236,9 @@ body.gate-open { overflow: hidden; }
   font-weight: 800;
 }
 body.gate-open .sim-banner { display: none; }
-body:has(#simBanner:not(.hidden)) .hud-stack { top: calc(var(--safe-t) + 122px); }
+.road-chip.on { border-color: var(--amber); color: var(--amber); }
+body.cockpit-live .road-chip { display: inline-flex; }
+.hud-stack { top: calc(var(--safe-t) + 122px); }
 body:has(#simBanner:not(.hidden)) .views-chip { top: calc(var(--safe-t) + 10px); }
 body:has(#simBanner:not(.hidden)) #landing,
 body:has(#simBanner:not(.hidden)) .suite {
@@ -388,6 +390,7 @@ body.info-only .dock,
 body.info-only .telemetry,
 body.info-only .hud-stack,
 body.info-only .views-chip,
+body.info-only .road-chip,
 body.info-only .cam-tools,
 body.info-only .cockpit-controls,
 body.info-only .strength-bar,
@@ -430,6 +433,7 @@ body.cockpit-live .views-chip { display: inline-flex; }
   align-items: center;
   justify-content: center;
 }
+.road-chip { right: 96px; }
 .hud-stack {
   position: absolute;
   z-index: 5;

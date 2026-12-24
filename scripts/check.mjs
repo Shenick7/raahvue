@@ -95,6 +95,8 @@ const {autoTarget} = await import("../src/presets.ts");
   assert.ok(beam.glare >= 0.85 && beam.shadow >= 0.45 && beam.dn >= 0.7, "high-beam glare, shoulder lift, and denoise");
   assert.ok(beam.dehaze < 0.4 && beam.omega < 0.4, "high-beam mode stays off the Dense Fog dehazer");
   assert.equal(PRESETS.dense.beam, 0, "Dense Fog does not take the beam path");
+  assert.ok(PRESETS.dense.edge >= 0.5 && PRESETS.dense.glare >= 0.5, "Dense Fog lane glow + glare tuned on real night-fog video");
+  assert.ok(PRESETS.dense.dehaze >= 0.9 && PRESETS.dense.shadow >= 0.25, "Dense Fog dehazes hard without going darker");
   assert.equal(PRESETS.night.beam, 0, "Night Boost stays on the existing glare curve");
   const meta = PRESET_META.find((m) => m.id === "beam");
   assert.ok(meta && /High-Beam/.test(meta.label) && /Rain Glare/.test(meta.label), "beam preset label names high-beam and rain glare");

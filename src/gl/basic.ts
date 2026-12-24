@@ -237,6 +237,17 @@ export class BasicPipeline implements FramePipeline {
         kr = mix(kr, luma, params.mono);
         kg = mix(kg, luma, params.mono);
         kb = mix(kb, luma, params.mono);
+        // Amber lane-ridge glow (CPU match for the WebGL path): bright thin
+        // structures above their local mean, road band only, never lamp cores.
+        if (params.edge > 0.001) {
+          const yFrac = y / Math.max(1, h - 1);
+          const roadBand = smoothstep(0.22, 0.42, yFrac) * (1 - smoothstep(0.86, 0.98, yFrac));
+          const ridge = smoothstep(0.012, 0.055, Y - mean) * (1 - sky) * lit * roadBand * (1 - lamp);
+          const glow = ridge * clamp(params.edge, 0, 1) * 0.85;
+          kr = mix(kr, 1.0, glow);
+          kg = mix(kg, 0.82, glow);
+          kb = mix(kb, 0.15, glow);
+        }
         const s = clamp(mixStrength, 0, 1);
         const outR = clamp(kr, 0, 1);
         const outG = clamp(kg, 0, 1) * (1 - 0.16 * params.warmth);

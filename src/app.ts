@@ -55,6 +55,7 @@ interface Saved {
   hazards?: boolean;
   hud?: boolean;
   strength?: number;
+  roadZoom?: boolean;
 }
 
 const SHEETS = ["modeSheet", "moreSheet", "sceneSheet", "tune", "about"] as const;
@@ -151,6 +152,9 @@ export async function boot(): Promise<void> {
   let fpsT = performance.now();
   let lastFps = 0;
   let digitalZoom = 1;
+  // Road zoom is the default cockpit view (1.8x on the road band); the
+  // chip/More toggle turns it off and that choice is remembered.
+  let roadZoom = true;
   let wakeLock: WakeLockSentinel | null = null;
   const pointers = new Map<number, { x: number; y: number }>();
   let pinch0 = 0;
@@ -203,14 +207,16 @@ export async function boot(): Promise<void> {
   $("btnHomeDesk").addEventListener("click", goHome);
   $("btnMode").addEventListener("click", () => openSheet("modeSheet"));
   $("btnMore").addEventListener("click", () => openSheet("moreSheet"));
-  $("btnRoadZoom").addEventListener("click", () => {
-    const on = digitalZoom < 1.5;
-    digitalZoom = on ? 1.8 : 1;
-    canvas.style.transformOrigin = "50% 42%";
-    canvas.style.transform = on ? "scale(1.8)" : "";
-    $("btnRoadZoom").textContent = on ? t("roadZoomOff") : t("roadZoom");
-    closeSheets();
-  });
+  const toggleRoadZoom = () => {
+    roadZoom = !roadZoom;
+    digitalZoom = roadZoom ? 1.8 : 1;
+    applyRoadZoom();
+    persist();
+    bumpIdle();
+  };
+  $("btnRoadZoom").addEventListener("click", () => { toggleRoadZoom(); closeSheets(); });
+  document.getElementById("btnRoadZoomChip")?.addEventListener("click", toggleRoadZoom);
+  document.getElementById("btnRoadZoomDesk")?.addEventListener("click", toggleRoadZoom);
   $("btnScenes").addEventListener("click", () => openSheet("sceneSheet"));
   $("btnScenesDesk").addEventListener("click", () => openSheet("sceneSheet"));
   $("btnTune").addEventListener("click", () => openSheet("tune"));
@@ -588,12 +594,29 @@ export async function boot(): Promise<void> {
     }
   }
 
+  function applyRoadZoom(): void {
+    canvas.style.transformOrigin = "50% 42%";
+    canvas.style.transform = source && digitalZoom !== 1 ? `scale(${digitalZoom})` : "";
+    const chip = document.getElementById("btnRoadZoomChip");
+    if (chip) {
+      chip.classList.toggle("on", roadZoom);
+      chip.setAttribute("aria-pressed", String(roadZoom));
+      chip.textContent = roadZoom ? "Road 1.8×" : "Road 1×";
+    }
+    $("btnRoadZoom").textContent = roadZoom ? t("roadZoomOff") : t("roadZoom");
+    $("btnRoadZoom").classList.toggle("on", roadZoom);
+    const desk = document.getElementById("btnRoadZoomDesk");
+    if (desk) { desk.textContent = roadZoom ? t("roadZoomOff") : t("roadZoom"); desk.classList.toggle("on", roadZoom); }
+  }
+
   function enterApp(): void {
     landing.classList.add("hidden");
     app.classList.remove("hidden");
     if (hazards) copilot.startMl();
     copilot.hazardsOn = hazards;
+    if (roadZoom) digitalZoom = 1.8;
     updateCamTools();
+    applyRoadZoom();
     closeSheets();
     compare = true;
     suite.onCockpitEnter();
@@ -710,7 +733,6 @@ export async function boot(): Promise<void> {
       const host = $(hostId);
       host.innerHTML = "";
       PRESET_META.forEach((m) => {
-        if (pipeline instanceof BasicPipeline && m.id === "lane") return;
         const b = document.createElement("button");
         b.textContent = presetLabel(m.id);
         b.title = m.hint;
@@ -732,7 +754,7 @@ export async function boot(): Promise<void> {
       const host = $(hostId);
       host.innerHTML = "";
       TUNE_META.forEach((d) => {
-        if (pipeline instanceof BasicPipeline && (d.k === "edge" || d.k === "sharp")) return;
+        if (pipeline instanceof BasicPipeline && d.k === "sharp") return;
         const lab = document.createElement("label");
         const name = document.createElement("span");
         name.dataset.tuneName = d.k;
@@ -794,6 +816,7 @@ export async function boot(): Promise<void> {
     $("compareUi").querySelector<HTMLElement>(".raw")!.textContent = "ORIGINAL";
     $("btnCompareDesk").textContent = t("compare");
     $("btnMore").textContent = t("more");
+    applyRoadZoom();
     $("btnDash").textContent = dashcam.active ? t("stopDashcam") : t("dashcam");
     $("btnDashDesk").textContent = dashcam.active ? t("stopDashcam") : t("dashcam");
     $("btnRec").textContent = recorder.active ? t("stop") : t("record");
@@ -1026,7 +1049,8 @@ export async function boot(): Promise<void> {
       $<HTMLInputElement>("zoom").value = String(camera.zoom);
     } else {
       digitalZoom = clamp(v, 1, 3);
-      canvas.style.transform = digitalZoom === 1 ? "" : `scale(${digitalZoom})`;
+      roadZoom = digitalZoom >= 1.5;
+      applyRoadZoom();
       $<HTMLInputElement>("zoom").value = String(digitalZoom);
     }
   }
@@ -1053,8 +1077,8 @@ export async function boot(): Promise<void> {
       }
     } else {
       zoomWrap.classList.add("hidden");
-      canvas.style.transform = "";
-      digitalZoom = 1;
+      // Keep digital/road zoom for photo & video sources.
+      applyRoadZoom();
     }
   }
 
@@ -1280,7 +1304,7 @@ export async function boot(): Promise<void> {
     try {
       localStorage.setItem(
         STORE_KEY,
-        JSON.stringify({ preset, p: params, split, compare, hazards, hud, strength }),
+        JSON.stringify({ preset, p: params, split, compare, hazards, hud, strength, roadZoom }),
       );
     } catch {
       /* ignore */
@@ -1293,12 +1317,12 @@ export async function boot(): Promise<void> {
       if (!saved) return;
       if (saved.preset && (saved.preset === "custom" || PRESET_META.some(m => m.id === saved.preset))) preset = saved.preset;
       if (saved.p) params = applyTune({ ...params, ...saved.p, beam: saved.p.beam ?? params.beam ?? 0 }, saved.preset === "custom" || saved.preset === "auto");
-      if (pipeline instanceof BasicPipeline && preset === "lane") preset = "auto";
       if (typeof saved.split === "number") split = clamp(saved.split, 0.04, 0.96);
       if (typeof saved.compare === "boolean") compare = saved.compare;
       // Detection requires an explicit opt-in on each new visit.
       if (typeof saved.hud === "boolean") hud = saved.hud;
       if (typeof saved.strength === "number") strength = clamp(saved.strength, 0, 1);
+      if (typeof saved.roadZoom === "boolean") roadZoom = saved.roadZoom;
       if (preset !== "auto" && preset !== "custom") {
         params = { ...cloneParams(PRESETS[preset]), scale: params.scale };
       }
@@ -1381,6 +1405,8 @@ export async function boot(): Promise<void> {
         hud,
         strength,
         holdOriginal,
+        roadZoom,
+        digitalZoom,
         voice: voice.enabled,
         params: { ...params },
         source: source?.kind ?? null,

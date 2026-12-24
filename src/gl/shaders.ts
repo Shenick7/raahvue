@@ -407,9 +407,15 @@ void main(){
     if (p_focus > 0.001) {
       float delta = clamp(mid * 1.4, -0.09, 0.09) * e * p_edge * step(0.0, mid * dMed);
       K += vec3(clamp(delta, -min(K.r, min(K.g, K.b)), 1.0 - max(K.r, max(K.g, K.b))));
-    } else {
-      K = mix(K, vec3(1.0, 0.82, 0.15), e * p_edge);
     }
+    // Amber lane-ridge glow: bright thin structures (lane paint, reflectors,
+    // guardrail) in the road band only. Previously p_focus > 0 suppressed the
+    // amber mix entirely, so Dense Fog (focus 0.42) never glowed. Gated by
+    // structure/lit/not-lamp so fog walls, sky and lamp cores stay clean;
+    // it only recolours real bright ridges, never invents markings.
+    float roadBandGlow = (1.0 - smoothstep(0.52, 0.82, v.y)) * smoothstep(0.02, 0.10, v.y);
+    float ridge = smoothstep(0.012, 0.055, mid) * e * roadBandGlow * (1.0 - lamp);
+    K = mix(K, vec3(1.0, 0.82, 0.15), ridge * p_edge * 0.85);
   }
 
   if (p_warm > 0.001) {
