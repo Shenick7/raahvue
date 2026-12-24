@@ -124,6 +124,8 @@ const EN: Dict = {
   noForecast: "Open Route for a forecast.",
   forecastUnavailable: "Forecast unavailable. Refresh Route.",
   plannerNoData: "No recommendation. Refresh Route for road directions and complete hourly weather.",
+  plannerWindowUnavailable: "Forecast unavailable for this window",
+  rainUnavailable: "Rain radar is unavailable right now.",
   basicMode: "Basic mode uses a contrast filter. Edge highlighting and sharpening require WebGL.",
   shortcuts: "Space compare · M voice · H HUD mirror",
   demoRouteIdle: "Simulated route countdown starts with a demo scene",

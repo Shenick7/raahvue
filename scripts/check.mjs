@@ -7,7 +7,7 @@ registerHooks({
 });
 const { predictFog } = await import("../src/suite/predict.ts");
 const { compareDepartures } = await import("../src/suite/planner.ts");
-const { refreshRouteNow, routeHourKey } = await import("../src/suite/routeIntel.ts");
+const { refreshRouteNow, routeHourKey, sampleRoute, buildRouteIntel, loadRouteCache, saveRouteCache, SAME_LOCATION_ERROR, CACHE_KEY } = await import("../src/suite/routeIntel.ts");
 const { SpeedSensor } = await import("../src/intel/gps.ts");
 const { CameraSession } = await import("../src/sources/camera.ts");
 const { RouteForecast } = await import("../src/intel/route.ts");
@@ -19,11 +19,17 @@ const intel = { fetchedAt: now, utcOffsetSeconds: 0, distanceKm: 30, durationMin
 assert.equal(predictFog(null, false).kind, "unknown");
 assert.match(predictFog(null, true).label, /route|GPS|forecast/i);
 assert.equal(predictFog(intel, false, now).minutes, 10);
-assert.equal(refreshRouteNow(intel, now + 3600000).segments[0].visibilityM, null);
+assert.equal(refreshRouteNow(intel, now + 3600000).segments[0].visibilityM, 200);
+assert.equal(refreshRouteNow(intel, now + 3600000).segments[0].hours.length, 8);
 const times = [5, 6].map(hour => ({hour, minute: 0}));
 assert.equal(compareDepartures(intel, times, now)[1].best, true);
-assert.ok(compareDepartures({...intel, weatherOffline:true}, times, now).every(p => !p.best));
-assert.ok(compareDepartures(intel, [...times, {hour:4,minute:45}], now).every(p => !p.best));
+assert.equal(compareDepartures({...intel, weatherOffline:true}, times, now)[1].best, true);
+const partial = compareDepartures(intel, [...times, {hour:4,minute:45}], now);
+assert.equal(partial[2].worstVisM, null);
+assert.equal(partial[2].fogRisk, null);
+assert.equal(partial[2].rainChance, null);
+assert.equal(partial.filter(p => p.best).length, 1);
+assert.equal(partial[2].best, false);
 let success, failure, stopped = 0;
 Object.defineProperty(navigator, "geolocation", {value: {
   watchPosition(ok, bad) { success = ok; failure = bad; return 0; },
@@ -53,6 +59,7 @@ resolveCamera({getTracks: () => [{stop: () => stopped++}]});
 await assert.rejects(pending,/cancelled/);
 assert.equal(stopped,2);
 globalThis.window = globalThis;
+const nativeFetch = globalThis.fetch.bind(globalThis);
 let reply;
 globalThis.fetch = () => new Promise(resolve => {reply = resolve;});
 const route = new RouteForecast();
@@ -62,6 +69,7 @@ route.setEnabled(false);
 reply(Response.json([]));
 await request;
 assert.equal(route.reading.status,"idle");
+globalThis.fetch = nativeFetch;
 console.log("Forecast, planner, GPS, camera cancellation and route checks passed");
 const {contrastWindow} = await import("../src/gl/contrast.ts");
 const {autoTarget} = await import("../src/presets.ts");
@@ -87,3 +95,128 @@ hist[49] = 100;
 assert.ok(contrastWindow(hist)[1] > 2);
 const {loadReports} = await import("../src/suite/reports.ts");
 assert.equal(loadReports().length, 0);
+
+{
+  const clustered = [];
+  for (let i = 0; i < 20; i++) clustered.push([78.7 + i * 0.0004, 12.79]);
+  clustered.push([78.7 + 0.9, 12.79]);
+  const samples = sampleRoute(clustered, 100, 9);
+  assert.equal(samples.length, 9);
+  assert.equal(samples[0].geomIndex, 0);
+  assert.equal(samples[8].geomIndex, clustered.length - 1);
+  const mid = samples[4];
+  const vertexIdx = Math.round(0.5 * (clustered.length - 1));
+  assert.ok(Math.abs(mid.lon - clustered[vertexIdx][0]) > 0.05, "arc-length sample is not the mid vertex index");
+  assert.ok(Math.abs(mid.km - samples[8].km / 2) < 0.05, "km follows true arc length");
+  for (let i = 1; i < samples.length; i++) assert.ok(samples[i].km >= samples[i - 1].km);
+}
+
+{
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("geocoding-api.open-meteo.com")) {
+      return Response.json({ results: [{ name: "Ambur", latitude: 12.79163, longitude: 78.71644, admin1: "Tamil Nadu" }] });
+    }
+    throw new Error("same-origin route should fail before routing");
+  };
+  await assert.rejects(() => buildRouteIntel("Ambur", "Ambur"), (err) => err instanceof Error && err.message === SAME_LOCATION_ERROR);
+  globalThis.fetch = nativeFetch;
+}
+
+{
+  const memory = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => memory.has(k) ? memory.get(k) : null,
+    setItem: (k, v) => { memory.set(k, String(v)); },
+    removeItem: (k) => { memory.delete(k); },
+  };
+  const hourRows = (vis) => Array.from({length: 12}, (_, i) => ({
+    time: routeHourKey(now + i * 3600000, 0),
+    visibilityM: vis,
+    weatherCode: 1,
+    precipitation: 0,
+    humidity: 70,
+    tempC: 22,
+    dewC: 16,
+  }));
+  const makeIntel = (origin, dest, fetchedAt, vis) => ({
+    origin: { lat: origin.lat, lon: origin.lon, label: origin.label },
+    destination: { lat: dest.lat, lon: dest.lon, label: dest.label },
+    distanceKm: 40,
+    durationMin: 50,
+    geometry: [[origin.lon, origin.lat], [dest.lon, dest.lat]],
+    segments: [{ km: 0, lat: origin.lat, lon: origin.lon, visibilityM: vis, weatherCode: 1, precipitation: 0, humidity: 70, tempC: 22, dewC: 16, hours: hourRows(vis), geomIndex: 0 }],
+    nextClearKm: 0,
+    nextClearLabel: "Clear ahead",
+    fallback: false,
+    weatherOffline: false,
+    utcOffsetSeconds: 0,
+    timezone: "UTC",
+    fetchedAt,
+    queryOrigin: origin.query,
+    queryDestination: dest.query,
+  });
+  const ambur = { lat: 12.79, lon: 78.72, label: "Ambur, Tamil Nadu", query: "Hosur" };
+  const blr = { lat: 12.97, lon: 77.59, label: "Bengaluru, Karnataka", query: "MysuruRoad" };
+  const delhi = { lat: 28.61, lon: 77.21, label: "Delhi", query: "Noida" };
+  const agra = { lat: 27.18, lon: 78.01, label: "Agra, Uttar Pradesh", query: "Mathura" };
+  saveRouteCache(makeIntel(ambur, blr, now - 2 * 3600000, 1800));
+  saveRouteCache(makeIntel(delhi, agra, now - 3 * 3600000, 2200));
+  assert.equal(loadRouteCache({ now, offline: false }), null);
+  const offlineHit = loadRouteCache({ originName: "Hosur", destName: "MysuruRoad", now, offline: true });
+  assert.ok(offlineHit);
+  assert.equal(offlineHit.cached, true);
+  assert.equal(offlineHit.destination.label, "Bengaluru, Karnataka");
+  const second = loadRouteCache({ originName: "Noida", destName: "Mathura", now, offline: true });
+  assert.ok(second);
+  assert.equal(second.origin.label, "Delhi");
+  const stored = JSON.parse(localStorage.getItem(CACHE_KEY));
+  assert.equal(stored.routes.length, 2);
+  saveRouteCache(makeIntel(ambur, blr, now - 13 * 3600000, 1800));
+  assert.equal(loadRouteCache({ originName: "Hosur", destName: "MysuruRoad", now, offline: true }), null);
+}
+
+{
+  globalThis.window = globalThis;
+  const { fetchJson } = await import("../src/suite/net.ts");
+  globalThis.fetch = async () => new Response("nope", { status: 429 });
+  await assert.rejects(() => fetchJson("https://example.test/rate"), /busy/);
+  globalThis.fetch = async () => new Response("nope", { status: 503 });
+  await assert.rejects(() => fetchJson("https://example.test/down"), /temporarily unavailable/);
+  globalThis.fetch = (_url, opts) => new Promise((_, reject) => {
+    opts.signal.addEventListener("abort", () => {
+      const err = new Error("signal is aborted without reason");
+      err.name = "AbortError";
+      reject(err);
+    });
+  });
+  await assert.rejects(() => fetchJson("https://example.test/slow", 20), /took too long/);
+}
+
+{
+  const demo = new RouteForecast();
+  demo.resetDemo();
+  const first = demo.tickDemo(1000, 40);
+  const later = demo.tickDemo(20000, 40);
+  assert.equal(first.status, "demo");
+  assert.equal(first.clearKm, null);
+  assert.equal(later.label, first.label);
+  assert.doesNotMatch(later.label, /8\.4/);
+
+  const live = new RouteForecast();
+  live.setEnabled(true);
+  const rows = Array.from({length: 7}, () => ({ current: { visibility: 4000, weather_code: 1 } }));
+  globalThis.fetch = async () => Response.json(rows);
+  const t0 = now;
+  const fix = { lat: 12.9, lon: 77.6, heading: 90, at: t0 };
+  const fresh = await live.updateLive(fix, t0);
+  assert.equal(fresh.status, "live");
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  const cached = await live.updateLive({ ...fix, at: t0 + 5 * 60000 }, t0 + 5 * 60000);
+  assert.equal(cached.status, "offline");
+  assert.match(cached.label, /cached/);
+  const tooOld = await live.updateLive({ ...fix, at: t0 + 21 * 60000 }, t0 + 21 * 60000);
+  assert.equal(tooOld.status, "offline");
+  assert.equal(tooOld.label.includes("cached"), false);
+}
+
+console.log("Arc-length, same-origin, cache, planner horizon, network errors and stale route cache checks passed");

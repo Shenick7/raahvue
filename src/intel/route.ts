@@ -35,9 +35,6 @@ export class RouteForecast {
   private cache: Cache | null = null;
   private generation = 0;
   private inflight = false;
-  private demoKm = 8.4;
-  private demoHoldUntil = 0;
-  private lastDemoAt = 0;
 
   setEnabled(on: boolean): void {
     this.enabled = on;
@@ -50,32 +47,11 @@ export class RouteForecast {
   }
 
   resetDemo(): void {
-    this.demoKm = 8.4;
-    this.demoHoldUntil = 0;
-    this.lastDemoAt = 0;
-    this.reading = demoReading(this.demoKm);
+    this.reading = demoReading();
   }
 
-  tickDemo(now: number, speedKmh: number | null): RouteForecastReading {
-    if (!this.lastDemoAt) this.lastDemoAt = now;
-    const dt = Math.min(1.5, (now - this.lastDemoAt) / 1000);
-    this.lastDemoAt = now;
-    if (this.demoHoldUntil && now < this.demoHoldUntil) {
-      this.reading = { label: t("clearAhead"), clearKm: 0, status: "demo", samples: [] };
-      return this.reading;
-    }
-    if (this.demoHoldUntil && now >= this.demoHoldUntil) {
-      this.demoKm = 8.4;
-      this.demoHoldUntil = 0;
-    }
-    const pace = Math.max(28, speedKmh ?? 42);
-    this.demoKm = Math.max(0, this.demoKm - (pace / 3600) * dt * 16);
-    if (this.demoKm <= 0.15) {
-      this.demoHoldUntil = now + 3500;
-      this.reading = { label: t("clearAhead"), clearKm: 0, status: "demo", samples: [] };
-      return this.reading;
-    }
-    this.reading = demoReading(this.demoKm);
+  tickDemo(_now: number, _speedKmh: number | null): RouteForecastReading {
+    this.reading = demoReading();
     return this.reading;
   }
 
@@ -116,7 +92,7 @@ export class RouteForecast {
       this.reading = reading;
     } catch {
       if (generation !== this.generation) return this.reading;
-      if (this.cache && !needsRefresh(this.cache, fix, Date.now())) {
+      if (this.cache && staleCacheUsable(this.cache, fix, now)) {
         this.reading = {
           ...this.cache.reading,
           label: `${this.cache.reading.label} · ${t("cached")}`,
@@ -141,13 +117,19 @@ function idleReading(): RouteForecastReading {
   return { label: "", clearKm: null, status: "idle", samples: [] };
 }
 
-function demoReading(km: number): RouteForecastReading {
+function demoReading(): RouteForecastReading {
   return {
-    label: t("clearInKm", { km: km.toFixed(1) }),
-    clearKm: km,
+    label: "Simulated route — live forecast unavailable",
+    clearKm: null,
     status: "demo",
     samples: [],
   };
+}
+
+function staleCacheUsable(cache: Cache, fix: GeoFix, now: number): boolean {
+  if (now - cache.at > 20 * 60 * 1000) return false;
+  if (haversineKm(cache.lat, cache.lon, fix.lat, fix.lon) > 10) return false;
+  return true;
 }
 
 function needsRefresh(cache: Cache, fix: GeoFix, now: number): boolean {
