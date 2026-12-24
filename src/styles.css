@@ -719,12 +719,13 @@ body.cockpit-live .views-chip { display: inline-flex; }
   z-index: 5;
   left: 10px;
   right: 10px;
-  bottom: calc(var(--safe-b) + 136px);
+  bottom: calc(var(--safe-b) + 192px);
   display: flex;
   gap: 8px;
   align-items: center;
 }
 .zoom { display: flex; gap: 8px; align-items: center; flex: 1; color: var(--cyan); font-size: 12px; }
+.zoom, .zoom input, .strength-bar input { min-width: 0; }
 .zoom input { flex: 1; accent-color: var(--cyan); }
 
 .compare-ui { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
@@ -1000,7 +1001,7 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
     top: calc(var(--chrome-h, 48px) + 6px);
     bottom: calc(var(--tabs-h, 64px) + 8px);
   }
-  .cam-tools { bottom: calc(var(--safe-b) + 64px); }
+  .cam-tools { bottom: calc(var(--safe-b) + 118px); }
   .views-chip { top: calc(var(--safe-t) + 6px); min-height: 40px; }
 }
 @media (min-width: 900px) {

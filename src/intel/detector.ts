@@ -1,13 +1,5 @@
 import type { Detection, HazardKind } from "./types";
 
-type CocoModel = {
-  detect: (
-    input: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
-    maxNumBoxes?: number,
-    minScore?: number,
-  ) => Promise<Array<{ bbox: [number, number, number, number]; class: string; score: number }>>;
-};
-
 const KEEP: Record<string, { kind: HazardKind; label: string }> = {
   person: { kind: "person", label: "PEDESTRIAN" },
   bicycle: { kind: "bike", label: "BICYCLE" },
@@ -23,94 +15,83 @@ const KEEP: Record<string, { kind: HazardKind; label: string }> = {
   cow: { kind: "animal", label: "ANIMAL" },
 };
 
+type Box = { bbox: [number,number,number,number]; class: string; score: number };
+type Reply = { ready?: boolean; failed?: boolean; boxes?: Box[] };
+
 export class MlDetector {
-  private model: CocoModel | null = null;
-  private loading: Promise<void> | null = null;
   status: "cv" | "loading" | "ml" | "offline" = "cv";
+  private worker: Worker | null = null;
+  private timer = 0;
   private canvas = document.createElement("canvas");
+  private pending: ((d: Detection[]) => void) | null = null;
+
+  stop(offline = false): void {
+    clearTimeout(this.timer);
+    this.worker?.terminate();
+    this.worker = null;
+    this.status = offline ? "offline" : "cv";
+    this.pending?.([]);
+    this.pending = null;
+  }
 
   start(): void {
-    if (this.loading || this.model) return;
-    this.status = "loading";
-    this.loading = this.load();
+    if (this.worker) return;
+    if (!navigator.onLine) return this.stop(true);
+    try {
+      this.status = "loading";
+      const worker = new Worker(new URL("./detect.worker.ts", import.meta.url), { type: "module" });
+      this.worker = worker;
+      this.timer = window.setTimeout(() => this.stop(true), 15000);
+      worker.onerror = (e) => {
+        e.preventDefault();
+        if (this.worker === worker) this.stop(true);
+      };
+      worker.onmessage = ({data}: MessageEvent<Reply>) => {
+        if (this.worker !== worker) return;
+        clearTimeout(this.timer);
+        if (data.failed) return this.stop(true);
+        if (data.ready) {
+          this.status = "ml";
+          return;
+        }
+        const {width, height} = this.canvas;
+        const results: Detection[] = [];
+        for (const box of data.boxes ?? []) {
+          const item = KEEP[box.class];
+          if (!item || box.score < 0.65) continue;
+          const [x,y,w,h] = box.bbox;
+          results.push({...item, x:x/width, y:y/height, w:w/width, h:h/height, score:box.score, source:"ml"});
+        }
+        this.pending?.(results);
+        this.pending = null;
+      };
+    } catch {
+      this.stop(true);
+    }
   }
 
   async detect(source: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement): Promise<Detection[]> {
-    if (!this.model) return [];
-    const w = sourceWidth(source);
-    const h = sourceHeight(source);
+    if (this.status !== "ml" || this.pending || !this.worker) return [];
+    const w = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
+    const h = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
     if (!w || !h) return [];
-    const scale = Math.min(1, 320 / Math.max(w, h));
-    const dw = Math.max(32, Math.round(w * scale));
-    const dh = Math.max(32, Math.round(h * scale));
-    this.canvas.width = dw;
-    this.canvas.height = dh;
-    const ctx = this.canvas.getContext("2d", { alpha: false });
+    const scale = Math.min(1, 288 / Math.max(w,h));
+    const dw = Math.max(1, Math.round(w*scale));
+    const dh = Math.max(1, Math.round(h*scale));
+    if (this.canvas.width !== dw) this.canvas.width = dw;
+    if (this.canvas.height !== dh) this.canvas.height = dh;
+    const ctx = this.canvas.getContext("2d", {alpha:false, willReadFrequently:true});
     if (!ctx) return [];
     ctx.drawImage(source, 0, 0, dw, dh);
-    try {
-      const preds = await this.model.detect(this.canvas, 12, 0.42);
-      return preds.flatMap((p) => {
-        const map = KEEP[p.class];
-        if (!map) return [];
-        return [{
-          x: p.bbox[0] / dw,
-          y: p.bbox[1] / dh,
-          w: p.bbox[2] / dw,
-          h: p.bbox[3] / dh,
-          label: map.label,
-          score: p.score,
-          kind: map.kind,
-          source: "ml" as const,
-        }];
-      });
-    } catch {
-      return [];
-    }
+    const frame = ctx.getImageData(0, 0, dw, dh);
+    return new Promise(resolve => {
+      this.pending = resolve;
+      this.timer = window.setTimeout(() => this.stop(true), 5000);
+      try {
+        this.worker!.postMessage(frame, [frame.data.buffer]);
+      } catch {
+        this.stop(true);
+      }
+    });
   }
-
-  private async load(): Promise<void> {
-    try {
-      const tf = await import("@tensorflow/tfjs");
-      await initTfBackend(tf);
-      const coco = await import("@tensorflow-models/coco-ssd");
-      this.model = (await coco.load({ base: "lite_mobilenet_v2" })) as unknown as CocoModel;
-      this.status = "ml";
-    } catch {
-      this.model = null;
-      this.status = "offline";
-    } finally {
-      this.loading = null;
-    }
-  }
-}
-
-async function initTfBackend(tf: {
-  setBackend: (name: string) => Promise<boolean>;
-  ready: () => Promise<void>;
-}): Promise<void> {
-  try {
-    const webglOk = await tf.setBackend("webgl");
-    if (webglOk) {
-      await tf.ready();
-      return;
-    }
-  } catch {
-    /* Fall through to CPU so a TF WebGL failure cannot break the app canvas. */
-  }
-  const cpuOk = await tf.setBackend("cpu");
-  if (!cpuOk) throw new Error("TensorFlow.js backend unavailable");
-  await tf.ready();
-}
-
-function sourceWidth(source: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement): number {
-  if (source instanceof HTMLVideoElement) return source.videoWidth;
-  if (source instanceof HTMLImageElement) return source.naturalWidth;
-  return source.width;
-}
-
-function sourceHeight(source: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement): number {
-  if (source instanceof HTMLVideoElement) return source.videoHeight;
-  if (source instanceof HTMLImageElement) return source.naturalHeight;
-  return source.height;
 }

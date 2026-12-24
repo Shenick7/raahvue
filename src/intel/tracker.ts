@@ -49,7 +49,7 @@ export class HazardTracker {
         });
       }
     }
-    this.tracks = this.tracks.filter((t) => t.age < 8);
+    this.tracks = this.tracks.filter((t) => t.age === 0);
     for (const tr of this.tracks) {
       tr.proximity = proximityOf(tr);
       tr.closing = tr.h > tr.prevH * 1.045 && tr.proximity !== "far";
@@ -68,19 +68,9 @@ function proximityOf(t: Detection): Proximity {
 
 function alertFor(t: Track): string | null {
   const side = t.x + t.w / 2 < 0.42 ? "LEFT" : t.x + t.w / 2 > 0.58 ? "RIGHT" : "AHEAD";
-  // Every alert is qualified. CV heuristics only ever claim a pattern,
-  // never a pedestrian, brake lights or high beams as fact.
-  if (t.source === "cv") {
-    if (t.kind === "person" && t.proximity !== "far") return `POSSIBLE FIGURE PATTERN ${side}`;
-    if (t.kind === "taillight" && t.proximity !== "far") return "LIGHT CUE · BRAKE LIGHTS";
-    if (t.kind === "headlight" && t.proximity !== "far") return "LIGHT CUE · HIGH BEAMS";
-    if ((t.kind === "vehicle" || t.kind === "bike") && t.closing) return "POSSIBLE LIGHT PATTERN CLOSING";
-    if (t.kind === "animal" && t.proximity !== "far") return `POSSIBLE FIGURE PATTERN ${side}`;
-    return null;
-  }
+  // Bright patches and colour pairs cannot establish a vehicle's intent.
+  if (t.source !== "ml") return null;
   if (t.kind === "person" && t.proximity !== "far") return `POSSIBLE PEDESTRIAN ${side}`;
-  if (t.kind === "taillight" && t.proximity !== "far") return "POSSIBLE BRAKE LIGHTS AHEAD";
-  if (t.kind === "headlight" && t.proximity !== "far") return "POSSIBLE ONCOMING GLARE";
   if ((t.kind === "vehicle" || t.kind === "bike") && t.closing) return "POSSIBLE VEHICLE CLOSING";
   if (t.kind === "animal" && t.proximity !== "far") return `POSSIBLE ANIMAL ${side}`;
   return null;
