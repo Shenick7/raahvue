@@ -560,7 +560,7 @@ body.cockpit-live .views-chip { display: inline-flex; }
 
 .app { position: fixed; inset: 0; background: #000; }
 .app.sheet-open { z-index: 34; }
-.stage { position: absolute; inset: 0; }
+.stage { position: absolute; inset: 0; overflow: hidden; }
 #gl, #ar {
   position: absolute;
   inset: 0;

@@ -112,47 +112,59 @@ export class BasicPipeline implements FramePipeline {
         const box = sum[end * stride + b] - sum[top * stride + b]
           - sum[end * stride + a] + sum[top * stride + a];
         const mean = box / ((b - a) * (end - top) * 255);
+        const rWide = radius * 3;
+        const wTop = Math.max(0, y - rWide);
+        const wEnd = Math.min(h, y + rWide + 1);
+        const wA = Math.max(0, x - rWide);
+        const wB = Math.min(w, x + rWide + 1);
+        const wBox = sum[wEnd * stride + wB] - sum[wTop * stride + wB]
+          - sum[wEnd * stride + wA] + sum[wTop * stride + wA];
+        const wide = wBox / ((wB - wA) * (wEnd - wTop) * 255);
         const dark = Math.min(r0, g0, b0);
-        const lamp = smoothstep(0.70, 0.94, Y) * smoothstep(0.015, 0.09, Y - mean);
-        const tMin = mix(0.62, 0.80, lamp);
-        let t = clamp(1 - omega * Math.min(mean, dark) / A, tMin, 1);
-        t = mix(t, 1, lamp * 0.78);
-        const J = mix(Y, (Y - A) / Math.max(t, 0.16) + A, omega);
-        const mJ = mix(mean, (mean - A) / Math.max(t, 0.16) + A, omega);
+        const sat0 = (Math.max(r0, g0, b0) - dark) / Math.max(Y, 0.05);
         const detail = Math.abs(Y - mean);
-        const sky = 1 - smoothstep(0.008, 0.034, detail);
-        const gCap = mix(1, Math.min(2, Math.max(params.cgain, 1)), (1 - 0.96 * sky));
-        const inv = 0.075 / (detail / Math.max(t, 0.16) + 0.004);
-        const g = mix(1, clamp(inv, 1, gCap), (1 - sky) * (0.18 + 0.82 * omega));
-        const flatAmt = params.flat * (1 - 0.70 * sky) * (1 - lamp) * (0.18 + 0.82 * omega)
-          * smoothstep(0.30, 0.58, mJ);
-        let Yo = mix(mJ, Math.min(mJ, 0.42), flatAmt) + (J - mJ) * g;
-        Yo = mix(Yo, mJ, sky * omega * (1 - lamp) * 0.55);
-        Yo = mix(Yo, Math.max(Yo, Y), lamp);
-        Yo += params.shadow * 0.52 * Yo * (1 - Yo) * (1 - Yo);
-        Yo -= params.glare * 0.9 * Math.pow(Math.max(Yo - 0.72, 0), 1.5);
+        const sky = 1 - smoothstep(0.0025, 0.012, detail);
+        const clearTex = smoothstep(0.045, 0.13, detail);
+        const veilPresent = smoothstep(0.14, 0.34, Math.max(mean, wide));
+        const fogConf = veilPresent * (0.28 + 0.72 * (1 - smoothstep(0.14, 0.36, sat0)));
+        const lamp = smoothstep(0.76, 0.96, Y) * smoothstep(0.025, 0.11, Y - mean);
+        const localA = clamp(Math.max(A, Math.max(mean, wide) * 1.12 + 0.10), 0.42, 0.98);
+        const effOmega = omega * (0.30 + 0.70 * fogConf);
+        const tMin = mix(0.24, 0.58, lamp);
+        let t = clamp(1 - effOmega * 0.92 * Math.min(wide, Math.max(mean * 0.85, dark)) / localA, tMin, 1);
+        t = mix(t, 1, lamp * 0.80);
+        const J = mix(Y, (Y - localA) / Math.max(t, 0.20) + localA, effOmega);
+        const mJ = mix(mean, (mean - localA) / Math.max(t, 0.20) + localA, effOmega);
+        const wJ = mix(wide, (wide - localA) / Math.max(t, 0.20) + localA, effOmega);
+        const lit = smoothstep(0.028, 0.15, Math.max(mean, wide));
+        const gCap = mix(1, Math.min(3.2, Math.max(params.cgain * 0.65, 1.25)), lit * (1 - 0.88 * sky) * (1 - 0.55 * clearTex));
+        const inv = 0.088 / (detail / Math.max(t, 0.20) + 0.011);
+        const g = mix(1, clamp(inv, 1, gCap), lit * (1 - 0.85 * sky) * (0.22 + 0.78 * omega));
+        const flatAmt = clamp(params.flat, 0, 0.8) * fogConf * (1 - lamp) * effOmega
+          * smoothstep(0.28, 0.56, J);
+        const baseY = J - flatAmt * Math.max(0, J - 0.35);
+        const dMed = J - mJ;
+        const dBroad = mJ - wJ;
+        const boostMed = dMed / (1 + 5.5 * Math.abs(dMed));
+        const boostBroad = dBroad / (1 + 5.5 * Math.abs(dBroad));
+        let Yo = baseY + boostMed * (g - 1) + boostBroad * (0.32 * omega * fogConf * (1 - 0.75 * sky));
+        Yo = mix(Yo, baseY, sky * omega * (1 - lamp) * 0.65);
+        Yo += params.shadow * 0.45 * clamp(Yo, 0, 1) * (1 - clamp(Yo, 0, 1)) * (1 - clamp(Yo, 0, 1));
+        Yo -= params.glare * 0.14 * clamp(Yo, 0, 1) * clamp(Yo, 0, 1) * clamp(Yo, 0, 1);
         if (params.focus > 0) {
-          const d = Y - mean;
-          const amount = Math.min(1, Math.abs(d) / 0.047) * Math.min(1, mean / 0.176);
+          const d = J - mJ;
+          const amount = Math.min(1, Math.abs(d) / 0.045) * lit * (1 - 0.5 * clearTex);
           const boost = amount * d * (0.85 + omega) / (1 + Math.abs(d) / 0.075);
-          const veil = clamp((mean - 0.22) / 0.57, 0, 1) * Y * (1 - Y);
-          Yo = mix(Yo, Yo + boost - 0.5 * omega * veil, 0.72 * params.focus);
+          Yo = mix(Yo, Yo + boost * (1 - 0.85 * sky), 0.65 * params.focus);
         }
-        const sx = (Yo - center) * stretch;
-        const stretched = 0.40 + sx / Math.sqrt(1 + 4.5 * sx * sx);
-        Yo = mix(Yo, stretched, stretchAmt * 0.72 * (1 - lamp));
-        const gainL = clamp(0.17 / (detail + 0.03), 1, 4);
-        const clahe = 0.38 + (Y - mean) * gainL;
-        const vv = 0.62 * omega * clamp(dark, 0, 0.85);
-        const base = 0.45 * ((Y - vv) / Math.max(1 - vv, 0.35)) + 0.55 * clahe;
-        const stretch2 = clamp(0.5 + (base - center) * stretch * 0.9, 0, 1);
-        const strong = 0.35 * base + 0.65 * (0.08 + 0.84 * stretch2);
-        Yo = mix(Yo, strong, Math.min(0.85, omega * 0.95) * smoothstep(0.03, 0.13, mean));
-        const crush = 0.04 * omega;
-        Yo = clamp((Yo - crush) / Math.max(1 - crush, 0.5), 0, 1);
-        Yo = clamp(Yo, 0, 1);
-        Yo = Y + (Yo - Y) / (1 + Math.abs(Yo - Y) / 0.9);
+        const stretchGate = smoothstep(0.24, 0.36, center) * (1 - lamp);
+        const sx = (Yo - center) * Math.min(stretch, 2.2);
+        const stretched = 0.42 + sx / Math.sqrt(1 + 4.5 * sx * sx);
+        Yo = mix(Yo, stretched, stretchAmt * 0.38 * stretchGate);
+        const floorRatio = mix(0.18, 0.52, clearTex);
+        Yo = Math.max(Yo, Y * floorRatio);
         Yo = mix(Yo, Math.max(Yo, Y), lamp);
+        Yo = clamp(Yo, 0, 1);
         const sat = (Math.max(r0, g0, b0) - Math.min(r0, g0, b0)) / Math.max(Y, 0.04);
         const scale = Yo / Math.max(Y, 0.02);
         let kr = r0 * scale;
@@ -200,7 +212,7 @@ export class BasicPipeline implements FramePipeline {
     if (!sc) return;
     sc.drawImage(img, 0, 0, STATS_W, STATS_H);
     const px = sc.getImageData(0, 0, STATS_W, STATS_H).data;
-    // Road-band stats only (y 20-55%, x 10-90%), matching the WebGL
+    // Road-band stats only (y 22-72%, x 10-90%), matching the WebGL
     // pipeline: dashboard/sky dilution hid night fog from Auto.
     const hist = new Uint32Array(64);
     let lumaSum = 0;
@@ -212,7 +224,7 @@ export class BasicPipeline implements FramePipeline {
     for (let i = 0; i < STATS_W * STATS_H; i++) {
       const row = Math.floor(i / STATS_W) / STATS_H;
       const col = (i % STATS_W) / STATS_W;
-      if (row < 0.2 || row > 0.55 || col < 0.1 || col > 0.9) continue;
+      if (row < 0.22 || row > 0.72 || col < 0.1 || col > 0.9) continue;
       const r = px[i * 4] / 255;
       const g = px[i * 4 + 1] / 255;
       const b = px[i * 4 + 2] / 255;

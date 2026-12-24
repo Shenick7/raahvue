@@ -57,6 +57,8 @@ export class FogPipeline implements FramePipeline {
   private H = 0;
   private SW = 0;
   private SH = 0;
+  private WW = 0;
+  private WH = 0;
   private resetAcc = true;
   private frameNo = 0;
   private window: [number, number] = [0.5, 1];
@@ -183,6 +185,12 @@ export class FogPipeline implements FramePipeline {
     this.draw();
     this.blur2(B.mean, B.meanT, 2);
 
+    this.use(this.programs.copy);
+    this.target(B.wide);
+    this.bindTex(0, B.mean.t, this.programs.copy.u.uSrc);
+    this.draw();
+    this.blur2(B.wide, B.wideT, 3);
+
     this.use(this.programs.dev);
     this.target(B.dev);
     this.bindTex(0, B.accA.t, this.programs.dev.u.uSrc);
@@ -210,12 +218,15 @@ export class FogPipeline implements FramePipeline {
     this.bindTex(1, this.frameTex, f.u.uRaw);
     this.bindTex(2, B.mean.t, f.u.uMean);
     this.bindTex(3, B.dev.t, f.u.uDev);
+    this.bindTex(4, B.wide.t, f.u.uWide);
     gl.uniform2f(f.u.uTs, 1 / this.W, 1 / this.H);
     gl.uniform2f(f.u.uWindow, ...this.window);
+    gl.uniform3f(f.u.uAir, this.air.r, this.air.g, this.air.b);
     gl.uniform1f(f.u.uA, this.air.a);
     gl.uniform1f(f.u.p_focus, params.focus);
     gl.uniform1f(f.u.p_omega, params.omega);
     gl.uniform1f(f.u.p_cgain, params.cgain);
+    gl.uniform1f(f.u.p_flat, params.flat);
     gl.uniform1f(f.u.p_dn, params.dn);
     gl.uniform1f(f.u.p_edge, params.edge);
     gl.uniform1f(f.u.p_mono, params.mono);
@@ -239,10 +250,10 @@ export class FogPipeline implements FramePipeline {
     const gl = this.gl;
     this.target(B.stats);
     gl.readPixels(0, 0, STATS_W, STATS_H, gl.RGBA, gl.UNSIGNED_BYTE, this.statsPix);
-    // Road-band stats only (image y 20-55%, x 10-90%): full-frame stats
-    // are diluted by dashboard/sky — real night-fog video read haze
-    // 0.25-0.37 full-frame vs 0.46-0.78 on the road, so Auto barely
-    // dehazed. readPixels rows run bottom-up, hence 45-80% here.
+    // Road-band stats only (image y 22-72%, x 10-90%): full-frame stats
+    // are diluted by dashboard/sky. Near-black cabin pixels (y < 0.08)
+    // are dropped from the histogram when enough lit road remains.
+    // readPixels rows run bottom-up, hence 28-78% here.
     const hist = new Uint32Array(64);
     let lumaSum = 0;
     let darkSum = 0;
@@ -250,10 +261,12 @@ export class FogPipeline implements FramePipeline {
     const lumas = new Float32Array(STATS_W * STATS_H);
     const pixIdx = new Int32Array(STATS_W * STATS_H);
     let n = 0;
+    const histLit = new Uint32Array(64);
+    let litCount = 0;
     for (let i = 0; i < STATS_W * STATS_H; i++) {
       const row = Math.floor(i / STATS_W) / STATS_H;
       const col = (i % STATS_W) / STATS_W;
-      if (row < 0.45 || row > 0.8 || col < 0.1 || col > 0.9) continue;
+      if (row < 0.28 || row > 0.78 || col < 0.1 || col > 0.9) continue;
       const r = this.statsPix[i * 4] / 255;
       const g = this.statsPix[i * 4 + 1] / 255;
       const b = this.statsPix[i * 4 + 2] / 255;
@@ -264,7 +277,15 @@ export class FogPipeline implements FramePipeline {
       lumaSum += y;
       darkSum += Math.min(r, g, b);
       if (y > 0.86) hi++;
-      hist[Math.min(63, Math.floor(y * 64))]++;
+      const bin = Math.min(63, Math.floor(y * 64));
+      hist[bin]++;
+      if (y >= 0.08) {
+        histLit[bin]++;
+        litCount++;
+      }
+    }
+    if (litCount >= n * 0.25) {
+      hist.set(histLit);
     }
     const luma = lumaSum / n;
     const dark = darkSum / n;
@@ -336,11 +357,15 @@ export class FogPipeline implements FramePipeline {
     this.H = h;
     this.SW = Math.max(1, Math.ceil(w / 8));
     this.SH = Math.max(1, Math.ceil(h / 8));
+    this.WW = Math.max(1, Math.ceil(this.SW / 2));
+    this.WH = Math.max(1, Math.ceil(this.SH / 2));
     this.buffers = {
       accA: this.newTarget(w, h),
       accB: this.newTarget(w, h),
       mean: this.newTarget(this.SW, this.SH),
       meanT: this.newTarget(this.SW, this.SH),
+      wide: this.newTarget(this.WW, this.WH),
+      wideT: this.newTarget(this.WW, this.WH),
       dev: this.newTarget(this.SW, this.SH),
       devT: this.newTarget(this.SW, this.SH),
       stats: this.newTarget(STATS_W, STATS_H),
