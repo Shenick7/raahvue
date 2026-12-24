@@ -275,3 +275,38 @@ console.log("Camera, media, voice, and dashcam HUD checks passed");
   assert.deepEqual(roadSlice({geometry},points[0],a),[[0,0],[a.lat,a.lon]]);
   console.log("Road bends retained between interpolated samples on new and cached routes");
 }
+
+{
+  const { detectHazardsCv } = await import("../src/intel/cv.ts");
+  const make = (rgb) => {
+    const data = new Uint8ClampedArray(320 * 180 * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2]; data[i + 3] = 255;
+    }
+    return { data, width: 320, height: 180 };
+  };
+  const paint = (img, x, y, w, h, rgb) => {
+    for (let yy = y; yy < y + h; yy++) {
+      for (let xx = x; xx < x + w; xx++) {
+        const i = (yy * 320 + xx) * 4;
+        img.data[i] = rgb[0]; img.data[i + 1] = rgb[1]; img.data[i + 2] = rgb[2];
+      }
+    }
+  };
+  const indoor = make([186, 164, 132]);
+  paint(indoor, 40, 50, 28, 18, [168, 32, 36]);
+  paint(indoor, 90, 52, 26, 16, [176, 28, 30]);
+  paint(indoor, 180, 40, 22, 14, [240, 238, 230]);
+  paint(indoor, 220, 42, 20, 12, [236, 234, 228]);
+  paint(indoor, 140, 90, 18, 10, [210, 40, 48]);
+  assert.equal(detectHazardsCv(indoor, 0.2).length, 0, "indoor desk lights must not fire");
+
+  const night = make([18, 18, 20]);
+  paint(night, 118, 96, 10, 7, [230, 24, 22]);
+  paint(night, 148, 97, 10, 7, [228, 22, 20]);
+  const nightHits = detectHazardsCv(night, 0.35);
+  assert.ok(nightHits.length >= 1, "paired night tail lights still cue");
+  assert.ok(nightHits.length <= 3, "overlay cues stay capped");
+  assert.ok(nightHits.every((d) => d.kind === "taillight"));
+  console.log("Indoor light-cue rejection and night pair checks passed");
+}

@@ -32,14 +32,14 @@ export class HazardTracker {
         tr.y = mix(tr.y, det.y, a);
         tr.w = mix(tr.w, det.w, a);
         tr.h = mix(tr.h, det.h, a);
-        tr.score = det.source === "cv" ? 0 : det.score;
+        tr.score = det.score;
         tr.label = det.label;
         tr.source = det.source;
         tr.age = 0;
       } else {
         this.tracks.push({
           ...det,
-          score: det.source === "cv" ? 0 : det.score,
+          score: det.score,
           id: this.nextId++,
           proximity: "far",
           closing: false,
