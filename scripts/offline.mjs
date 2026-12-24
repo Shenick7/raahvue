@@ -9,7 +9,7 @@ const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => 
 if (!assets.some(a => a.endsWith(".js")) || !assets.some(a => a.endsWith(".css"))) {
   throw new Error("Incomplete application shell");
 }
-const files = [...new Set(["/index.html", "/manifest.webmanifest", "/favicon.svg",
+const files = [...new Set(["/index.html", "/foggy-highway.jpg", "/manifest.webmanifest", "/favicon.svg",
   "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png", ...assets])];
 const template = readFileSync("public/sw.js", "utf8");
 const hash = createHash("sha256").update(template);

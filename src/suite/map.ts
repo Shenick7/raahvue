@@ -2,7 +2,7 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { t } from "../i18n";
 import { fetchJson } from "./net";
-import type { RouteIntel, SegmentForecast } from "./routeIntel";
+import { roadSlice, type RouteIntel, type SegmentForecast } from "./routeIntel";
 import { formatVis } from "./planner";
 
 export interface MapLayers {
@@ -241,37 +241,6 @@ export function visColor(visibilityM: number | null): string {
   if (visibilityM >= 2000) return "#34d399";
   if (visibilityM >= 800) return "#f59e0b";
   return "#ef4444";
-}
-
-function roadSlice(intel: RouteIntel, a: SegmentForecast, b: SegmentForecast): L.LatLngExpression[] {
-  const geometry = intel.geometry;
-  if (geometry.length < 2) return [[a.lat, a.lon], [b.lat, b.lon]];
-  const start = segmentGeomIndex(a, geometry);
-  const end = segmentGeomIndex(b, geometry);
-  const from = Math.min(start, end);
-  const to = Math.max(start, end);
-  const slice = geometry.slice(from, to + 1).map(([lon, lat]) => [lat, lon] as [number, number]);
-  if (slice.length < 2) return [[a.lat, a.lon], [b.lat, b.lon]];
-  slice[0] = [a.lat, a.lon];
-  slice[slice.length - 1] = [b.lat, b.lon];
-  return slice;
-}
-
-function segmentGeomIndex(seg: SegmentForecast, geometry: [number, number][]): number {
-  if (typeof seg.geomIndex === "number" && Number.isInteger(seg.geomIndex) && seg.geomIndex >= 0 && seg.geomIndex < geometry.length) {
-    return seg.geomIndex;
-  }
-  let best = 0;
-  let bestD = Infinity;
-  for (let i = 0; i < geometry.length; i++) {
-    const [lon, lat] = geometry[i];
-    const d = (lat - seg.lat) ** 2 + (lon - seg.lon) ** 2;
-    if (d < bestD) {
-      bestD = d;
-      best = i;
-    }
-  }
-  return best;
 }
 
 function popupHtml(seg: SegmentForecast, fallback = false): string {

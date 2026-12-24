@@ -49,6 +49,11 @@ const result=await page.evaluate(async()=>{
   api.setPreset("focus");
   for(let i=0;i<10;i++)await frame();
   const focus=read();
+  api.setStrength(0);
+  await frame();await frame();
+  const zero=read();
+  api.setStrength(0.9);
+  await frame();await frame();
   const stable=read();
   for(let i=0;i<8;i++)await frame();
   const repeated=read();
@@ -78,11 +83,12 @@ const result=await page.evaluate(async()=>{
     g.drawImage(canvas,0,0,320,180);
     levels[mode]=[160,189,219,276].map(x=>g.getImageData(x,90,1,1).data[1]);
   }
-  return {samples,raw,auto,levels,focus,stable,repeated,wipe,version:api.getState().gl.version};
+  return {zero,samples,raw,auto,levels,focus,stable,repeated,wipe,version:api.getState().gl.version};
 });
 console.log("SYNTHETIC",width,JSON.stringify(result));
 if(width===844)assert.equal(result.version,0);
 for (const values of Object.values(result.levels)) assert.ok(values.every((v,i)=>i===0||values[i-1]>v),"Lamp brightness inverted: "+values);
+assert.deepEqual(result.zero,result.raw);
 assert.deepEqual(result.raw,[180,198,180,198]);
 assert.deepEqual(result.samples.slice(0,2),[180,198]);
 assert.ok(result.samples[3]-result.samples[2]>18);
@@ -100,14 +106,22 @@ await focusButton.click();
 assert.equal(await focusButton.getAttribute("aria-pressed"),"true");
 assert.equal(await page.evaluate(()=>window.__clearlane.getState().preset),"focus");
 assert.equal(await page.locator('#btnMode').textContent(),"Raah Focus");
+await page.setInputFiles("#file",{name:"broken.png",mimeType:"image/png",buffer:Buffer.from("invalid")});
+await page.waitForFunction(()=>document.querySelector("#toast").textContent.includes("Could not read"));
+assert.equal(await page.evaluate(()=>window.__clearlane.getState().source),"image");
 await page.evaluate(()=>document.querySelector("#btnHome").click());
+assert.ok(await page.evaluate(async()=>!!(await caches.match("/foggy-highway.jpg"))));
 await page.locator("[data-testid=fog-photo]").click();
 await page.waitForFunction(()=>window.__clearlane.getState().source==="image");
 await page.evaluate(()=>document.querySelector('button[data-view="planner"]').click());
 await page.waitForFunction(()=>document.querySelector("#plannerCards").textContent.includes("Choose a route first"));
 assert.equal(await page.locator(".plan-card.best").count(),0);
+await page.evaluate(()=>document.querySelector("#btnInfoChrome").click());
+await page.waitForSelector("#about.open");
+await page.evaluate(()=>document.querySelector('button[data-view="cockpit"]').click());
+await page.waitForFunction(()=>document.body.dataset.view==="cockpit"&&!document.querySelector("#about").classList.contains("open")&&document.querySelector("#sheetBackdrop").classList.contains("hidden"));
 assert.deepEqual(errors,[]);
-console.log("PASS offline shell, gate, demo, unavailable planner",width,height);
+console.log("PASS filters, failed upload, offline photo, planner and Info dismissal",width,height);
 await ctx.close();
 }
 }finally{await browser.close();server.httpServer.close();process.exitCode=process.exitCode||0}

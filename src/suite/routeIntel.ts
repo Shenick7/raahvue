@@ -13,7 +13,7 @@ export interface LatLon {
 
 export interface RoutePoint extends LatLon {
   km: number;
-  /** Index into `RouteIntel.geometry` for this sample. Optional on cached data. */
+  /** Fractional index into `RouteIntel.geometry` for this sample. Optional on cached data. */
   geomIndex?: number;
 }
 
@@ -38,7 +38,7 @@ export interface SegmentForecast {
   tempC: number | null;
   dewC: number | null;
   hours: HourSample[];
-  /** Index into `RouteIntel.geometry`. Optional for cached forecasts saved before this field existed. */
+  /** Fractional index into `RouteIntel.geometry`. Optional for cached forecasts saved before this field existed. */
   geomIndex?: number;
 }
 
@@ -469,7 +469,7 @@ function pointAtDistance(
   return {
     lat: lat0 + (lat1 - lat0) * t,
     lon: lon0 + (lon1 - lon0) * t,
-    geomIndex: t < 0.5 ? i : i + 1,
+    geomIndex: i + t,
   };
 }
 
@@ -638,4 +638,49 @@ function browserOffsetSeconds(): number {
 
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+// A forecast point usually falls between two road vertices. Rounding its
+// index and replacing that vertex cuts the corner on one side of the point.
+export function roadSlice(
+  { geometry }: Pick<RouteIntel, "geometry">,
+  a: SegmentForecast,
+  b: SegmentForecast,
+): [number, number][] {
+  const start = roadPosition(a, geometry);
+  const end = roadPosition(b, geometry);
+  const line: [number, number][] = [[a.lat, a.lon]];
+  for (let i = Math.floor(start) + 1; i < end; i++) {
+    const [lon, lat] = geometry[i];
+    line.push([lat, lon]);
+  }
+  line.push([b.lat, b.lon]);
+  return line;
+}
+
+function roadPosition(seg: SegmentForecast, geometry: [number, number][]): number {
+  const index = seg.geomIndex;
+  if (typeof index === "number" && index >= 0 && index <= geometry.length - 1) {
+    if (!Number.isInteger(index)) return index;
+    const [x, y] = geometry[index];
+    if (Math.abs(x - seg.lon) + Math.abs(y - seg.lat) < 1e-9) return index;
+  }
+  // Older offline routes may contain rounded indices or none at all.
+  // Project their samples onto the original line without discarding the cache.
+  let best = 0;
+  let distance = Infinity;
+  for (let i = 0; i + 1 < geometry.length; i++) {
+    const [x, y] = geometry[i];
+    const dx = geometry[i + 1][0] - x;
+    const dy = geometry[i + 1][1] - y;
+    const length2 = dx * dx + dy * dy;
+    if (!length2) continue;
+    const t = Math.min(1, Math.max(0, ((seg.lon - x) * dx + (seg.lat - y) * dy) / length2));
+    const d = (x + dx * t - seg.lon) ** 2 + (y + dy * t - seg.lat) ** 2;
+    if (d < distance) {
+      best = i + t;
+      distance = d;
+    }
+  }
+  return best;
 }
