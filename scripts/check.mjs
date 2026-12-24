@@ -7,7 +7,7 @@ registerHooks({
 });
 const { predictFog } = await import("../src/suite/predict.ts");
 const { compareDepartures } = await import("../src/suite/planner.ts");
-const { refreshRouteNow, routeHourKey, sampleRoute, buildRouteIntel, loadRouteCache, saveRouteCache, SAME_LOCATION_ERROR, CACHE_KEY } = await import("../src/suite/routeIntel.ts");
+const { refreshRouteNow, routeHourKey, roadSlice, sampleRoute, buildRouteIntel, loadRouteCache, saveRouteCache, SAME_LOCATION_ERROR, CACHE_KEY } = await import("../src/suite/routeIntel.ts");
 const { SpeedSensor } = await import("../src/intel/gps.ts");
 const { CameraSession } = await import("../src/sources/camera.ts");
 const { RouteForecast } = await import("../src/intel/route.ts");
@@ -263,3 +263,15 @@ assert.ok(portraitHud.w < 390);
 const fitted = fitHudLine("12/23/2026, 5:00:00 AM   42 km/h   Image Waiting for a very long status line", portraitHud.w - 24, (value) => value.length * 7);
 assert.ok(fitted.length * 7 <= portraitHud.w - 24 || fitted.endsWith("…"));
 console.log("Camera, media, voice, and dashcam HUD checks passed");
+
+{
+  const geometry = [[0,0],[1,0],[1,1]];
+  const points = sampleRoute(geometry, 222, 8);
+  const [a,b] = points.slice(3,5);
+  assert.ok(a.geomIndex < 1 && b.geomIndex > 1);
+  const expected = [[a.lat,a.lon],[0,1],[b.lat,b.lon]];
+  assert.deepEqual(roadSlice({geometry},a,b),expected);
+  assert.deepEqual(roadSlice({geometry},{...a,geomIndex:1},{...b,geomIndex:1}),expected);
+  assert.deepEqual(roadSlice({geometry},points[0],a),[[0,0],[a.lat,a.lon]]);
+  console.log("Road bends retained between interpolated samples on new and cached routes");
+}
