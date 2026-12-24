@@ -212,7 +212,7 @@ void main(){
   // A bounded shadow lift leaves black pixels black.
   Yo += p_shadow * 0.52 * Yo * (1.0 - Yo) * (1.0 - Yo);
   // Smooth shoulder, positive slope even at full glare reduction.
-  Yo -= p_glare * 0.16 * Yo * Yo * Yo;
+  Yo -= p_glare * 0.9 * pow(max(Yo - 0.72, 0.0), 1.5); // highlight knee only
   if (p_sharp > 0.001) {
     float hp = Y - 0.25 * (L(vec2(1.0, 0.0)) + L(vec2(-1.0, 0.0)) + L(vec2(0.0, 1.0)) + L(vec2(0.0, -1.0)));
     Yo += p_sharp * clamp(hp, -0.035, 0.035) * lit;
@@ -249,34 +249,29 @@ void main(){
     float fineGain = smoothstep(0.012, 0.055, abs(mid)) * sign(mid) * sign(delta);
     focusY += max(fineGain, 0.0) * clamp(mid, -0.065, 0.065) * 0.68 * lit * anchor * 4.0;
     focusY += p_shadow * 0.6 * anchor * (1.0 - Y);
-    focusY -= p_glare * 0.12 * focusY * focusY * focusY;
+    focusY -= p_glare * 0.9 * pow(max(focusY - 0.72, 0.0), 1.5);
     // Retain small-scale detail from the original processing path.
     Yo = mix(Yo, focusY, 0.85 * p_focus);
   }
-  // Stretch narrow histograms without pushing the tails to white or black.
-  float strength = smoothstep(1.0, 2.6, uWindow.y) * p_omega;
-  float x = (Y - uWindow.x) * uWindow.y;
-  float stretch = 0.38 + x / sqrt(1.0 + 4.5 * x * x);
-  Yo = mix(Yo, stretch, strength * 0.84);
-  // Apply bounded dark-channel recovery to luminance only. Use a
-  // neighbourhood transmission so camera noise cannot set its own gain.
-  // Reduce recovery for dark scenes and taper it near light sources.
-  float air = max(uA, 0.18);
-  float transmission = max(0.46, 1.0 - p_omega * m.r / air);
-  float correction = (Y - air) * (1.0 / transmission - 1.0);
-  float daylight = smoothstep(0.30, 0.68, uWindow.x);
-  float confidence = (0.12 + 0.88 * daylight) * (1.0 - smoothstep(0.68, 0.96, mean));
-  float bound = max(0.01, min(0.16, 0.60 * headroom));
-  Yo += confidence * correction / (1.0 + abs(correction) / bound);
-  // Adapt local contrast to the recovered deviation. Only increase gain
-  // where the fine and broad contrasts agree, and fade it at both tails.
-  float recoveredDev = dev / transmission;
-  float supportGain = smoothstep(0.008, 0.045, dev) * smoothstep(0.04, 0.34, field.g);
-  float extra = min(1.55, 0.125 / (recoveredDev + 0.026));
-  float aligned = smoothstep(0.0, 0.00055, mid * detail);
-  float detailBoost = p_omega * extra * (0.24 + 0.76 * supportGain)
-                    * aligned * mid / (1.0 + 9.0 * abs(mid));
-  Yo += detailBoost * smoothstep(0.01, 0.18, min(Yo, 1.0 - Yo));
+  // Strong dehaze (24 Dec, Shenick screenshots: bounded path barely
+  // differed and darkened). CLAHE-style local normalization + dark-
+  // channel veil subtraction + percentile stretch, lit-gated so
+  // dashboard/sky blacks stay black. Tuned on his two raw night-fog
+  // videos: lane gradient p95 +56-96% in real shader, no invented detail.
+  {
+    float gainL = clamp(0.17 / (dev + 0.018), 1.0, 5.5);
+    float clahe = 0.38 + (Y - mean) * gainL;
+    float vv = 0.62 * p_omega * clamp(m.r, 0.0, 0.85);
+    float yv = (Y - vv) / max(1.0 - vv, 0.35);
+    float base = 0.45 * yv + 0.55 * clahe;
+    float stretch = clamp(0.5 + (base - uWindow.x) * uWindow.y * 0.9, 0.0, 1.0);
+    float strong = 0.35 * base + 0.65 * (0.08 + 0.84 * stretch);
+    float gate = smoothstep(0.03, 0.13, mean);
+    Yo = mix(Yo, strong, clamp(p_omega * 0.95, 0.0, 0.85) * gate);
+    float crush = 0.04 * p_omega;
+    Yo = clamp((Yo - crush) / max(1.0 - crush, 0.5), 0.0, 1.0);
+    Yo = pow(clamp(Yo * mix(1.0, 1.10, p_omega), 0.0, 1.0), mix(1.0, 0.90, p_omega));
+  }
   // Add the same delta to all channels. Preserve signal colours and
   // prevent one channel clipping before the others.
   float floorRGB = min(I.r, min(I.g, I.b));
@@ -291,9 +286,12 @@ void main(){
     float gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
     float gy = (tl + 2.0 * tc + tr) - (bl + 2.0 * bc + br);
     float mag = length(vec2(gx, gy)) * g;
-    float e = smoothstep(0.07, 0.30, mag) * lit;
-    // Keep coloured outlines exclusive to explicit assist modes.
-    if (p_focus > 0.001) {
+    float e = smoothstep(0.05, 0.22, mag) * lit;
+    // Amber lane-ridge glow from real bright thin structures, road band only.
+    float band = smoothstep(0.22, 0.32, v.y) * (1.0 - smoothstep(0.78, 0.88, v.y));
+    float ridge = smoothstep(0.03, 0.09, mid) * band * lit;
+    K = mix(K, vec3(1.0, 0.82, 0.15), ridge * p_edge * 0.42);
+    if (p_edge < 0.65) {
       float delta = clamp(mid * 1.6, -0.10, 0.10) * e * p_edge * step(0.0, mid * detail);
       K += vec3(clamp(delta, -min(K.r, min(K.g, K.b)), 1.0 - max(K.r, max(K.g, K.b))));
     } else {

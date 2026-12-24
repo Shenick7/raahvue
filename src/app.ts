@@ -203,6 +203,14 @@ export async function boot(): Promise<void> {
   $("btnHomeDesk").addEventListener("click", goHome);
   $("btnMode").addEventListener("click", () => openSheet("modeSheet"));
   $("btnMore").addEventListener("click", () => openSheet("moreSheet"));
+  $("btnRoadZoom").addEventListener("click", () => {
+    const on = digitalZoom < 1.5;
+    digitalZoom = on ? 1.8 : 1;
+    canvas.style.transformOrigin = "50% 42%";
+    canvas.style.transform = on ? "scale(1.8)" : "";
+    $("btnRoadZoom").textContent = on ? t("roadZoomOff") : t("roadZoom");
+    closeSheets();
+  });
   $("btnScenes").addEventListener("click", () => openSheet("sceneSheet"));
   $("btnScenesDesk").addEventListener("click", () => openSheet("sceneSheet"));
   $("btnTune").addEventListener("click", () => openSheet("tune"));

@@ -65,6 +65,8 @@ const EN: Dict = {
   mapOffline: "Map tiles unavailable. Route segments are listed below.",
   loadingRoute: "Loading route forecast…",
   views: "Views",
+  roadZoom: "Road zoom 1.8×",
+  roadZoomOff: "Road zoom off",
   eyebrow: "On-device camera processing",
   tagline: "Improve contrast in details your camera can still see. Dense fog can hide objects completely. Tap Compare to check the original.",
   startCamera: "Start rear camera",
