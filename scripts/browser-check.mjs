@@ -75,7 +75,12 @@ const result=await page.evaluate(async()=>{
   transfer.items.add(new File([item],"lamp.png",{type:"image/png"}));
   input.files=transfer.files;
   input.dispatchEvent(new Event("change"));
-  for(let i=0;i<60&&api.getState().source!=="image";i++) await frame();
+  // Source is already "image" from the previous upload, so wait for the
+  // lamp frame itself. Loading a photo also turns Compare back on, and
+  // the wipe sits on the lamp core at x=160.
+  for(let i=0;i<30;i++) await frame();
+  api.setCompare(false);
+  for(let i=0;i<4;i++) await frame();
   const levels={};
   for(const mode of ["night","dense","auto","focus","light","rain"]){
     api.setPreset(mode);

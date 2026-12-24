@@ -9,7 +9,6 @@ export const PRESET_META: { id: Exclude<PresetId, "custom">; label: string; hint
   { id: "rain", label: "Rain & Glare", hint: "Wet-road specular taming" },
   { id: "lane", label: "Edge highlight", hint: "Edge accent for lanes and curbs" },
   { id: "amber", label: "Amber Night", hint: "Cockpit monochrome vision" },
-  { id: "sketch", label: "Road Sketch", hint: "Simplified shapes, ink outlines, amber lane ridges — not object detection" },
   { id: "off", label: "Off", hint: "Raw camera passthrough" },
 ];
 
@@ -31,7 +30,6 @@ const BASE: TuneParams = {
   nr: 0.3,
   dn: 0.3,
   mono: 0,
-  toon: 0,
 };
 
 function pack(p: Partial<TuneParams>): TuneParams {
@@ -161,25 +159,6 @@ export const PRESETS: Record<Exclude<PresetId, "custom" | "auto">, TuneParams> =
     dn: 0.6,
     mono: 1,
     focus: 0.4,
-  }),
-  sketch: pack({
-    focus: 0.35,
-    dehaze: 0.85,
-    contrast: 0.72,
-    glare: 0.45,
-    shadow: 0.25,
-    sharp: 0.35,
-    edge: 0.3,
-    warmth: 0,
-    omega: 0.85,
-    cgain: 4.6,
-    flat: 0.55,
-    expo: 1.2,
-    gam: 0.85,
-    nr: 0.6,
-    dn: 0.85,
-    mono: 0,
-    toon: 1,
   }),
   off: pack({
     dehaze: 0,
