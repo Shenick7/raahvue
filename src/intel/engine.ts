@@ -51,7 +51,7 @@ export class CopilotEngine {
         if (generation !== this.generation) return;
         this.resultTime = now;
         this.tracks = performance.now() - now < 1200
-          ? this.tracker.update(dets) : [];
+          ? this.tracker.update(dets).sort((a, b) => (b.score || b.h) - (a.score || a.h)).slice(0, 3) : [];
       }).catch(() => {
         if (generation === this.generation) this.tracks = [];
       }).finally(() => {

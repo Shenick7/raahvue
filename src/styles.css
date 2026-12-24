@@ -389,6 +389,8 @@ body.info-only .telemetry,
 body.info-only .hud-stack,
 body.info-only .views-chip,
 body.info-only .cam-tools,
+body.info-only .cockpit-controls,
+body.info-only .strength-bar,
 body.info-only .rail,
 body.info-only .compare-ui,
 body.info-only .rec-pill { display: none !important; }
@@ -645,12 +647,25 @@ body.cockpit-live .views-chip { display: inline-flex; }
   text-align: center;
 }
 
-.strength-bar {
+.cockpit-controls {
   position: absolute;
   z-index: 6;
   left: calc(var(--safe-l) + 8px);
   right: calc(var(--safe-r) + 8px);
-  bottom: calc(var(--safe-b) + 132px);
+  bottom: calc(var(--safe-b) + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 72px);
+}
+.cockpit-controls > * { pointer-events: auto; }
+.strength-bar {
+  position: relative;
+  z-index: 6;
+  left: auto;
+  right: auto;
+  bottom: auto;
   padding: 8px 12px;
   border-radius: 16px;
   background: rgba(0, 0, 0, 0.82);
@@ -681,11 +696,11 @@ body.cockpit-live .views-chip { display: inline-flex; }
 .photo-card span { color: var(--mut); font-size: 12px; }
 
 .dock {
-  position: absolute;
+  position: relative;
   z-index: 6;
-  left: calc(var(--safe-l) + 8px);
-  right: calc(var(--safe-r) + 8px);
-  bottom: calc(var(--safe-b) + 8px);
+  left: auto;
+  right: auto;
+  bottom: auto;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
@@ -715,14 +730,18 @@ body.cockpit-live .views-chip { display: inline-flex; }
 .dock-btn.mode { background: var(--cyan); color: #001018; border-color: var(--cyan); }
 
 .cam-tools {
-  position: absolute;
+  position: relative;
   z-index: 5;
-  left: 10px;
-  right: 10px;
-  bottom: calc(var(--safe-b) + 192px);
+  left: auto;
+  right: auto;
+  bottom: auto;
   display: flex;
   gap: 8px;
   align-items: center;
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid #1b2a36;
 }
 .zoom { display: flex; gap: 8px; align-items: center; flex: 1; color: var(--cyan); font-size: 12px; }
 .zoom, .zoom input, .strength-bar input { min-width: 0; }
@@ -914,7 +933,7 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--safe-b) + 128px);
+  bottom: calc(var(--safe-b) + 196px);
   transform: translateX(-50%);
   z-index: 40;
   background: #08202c;
@@ -928,8 +947,10 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
 .app.idle .dock,
 .app.idle .alert-banner,
 .app.idle .route-pill,
-.app.idle .cam-tools { opacity: 0; pointer-events: none; }
-.telemetry, .dock, .alert-banner, .cam-tools { transition: opacity 0.25s; }
+.app.idle .cam-tools,
+.app.idle .cockpit-controls,
+.app.idle .strength-bar { opacity: 0; pointer-events: none; }
+.telemetry, .dock, .alert-banner, .cam-tools, .cockpit-controls, .strength-bar { transition: opacity 0.25s; }
 
 @media (max-width: 420px) {
   .cond, .vis, .tele-speed { font-size: 12px; }
@@ -973,7 +994,7 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
   .telemetry { top: calc(var(--safe-t) + 6px); padding: 6px 8px; max-width: calc(100vw - 78px); gap: 6px; }
   .vis { font-size: 11px; }
   .dock { padding: 6px; grid-template-columns: repeat(8, 1fr); }
-  .strength-bar { bottom: calc(var(--safe-b) + 64px); }
+  .cockpit-controls { gap: 6px; bottom: calc(var(--safe-b) + 6px); }
   .fog-mini, .next-mini { display: none; }
   .dock-btn { min-height: 42px; padding: 6px 4px; font-size: 11px; }
   .chrome .chip,
@@ -1001,7 +1022,7 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
     top: calc(var(--chrome-h, 48px) + 6px);
     bottom: calc(var(--tabs-h, 64px) + 8px);
   }
-  .cam-tools { bottom: calc(var(--safe-b) + 118px); }
+  .cam-tools { padding: 4px 6px; }
   .views-chip { top: calc(var(--safe-t) + 6px); min-height: 40px; }
 }
 @media (min-width: 900px) {
@@ -1055,7 +1076,13 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
   }
   .dock, .telemetry, .route-pill, .strength-bar { display: none !important; }
   .alert-banner { top: auto; }
-  .cam-tools { bottom: 16px; right: 364px; }
+  .cockpit-controls {
+    left: 10px;
+    right: 364px;
+    bottom: 16px;
+    max-height: none;
+  }
+  .cam-tools { right: auto; }
   .compare-ui { right: 348px; }
 }
 

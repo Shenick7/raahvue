@@ -412,6 +412,14 @@ export async function boot(): Promise<void> {
   function loop(now: number): void {
     requestAnimationFrame(loop);
     if (!source || document.hidden) return;
+    try {
+      renderFrame(now);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  function renderFrame(now: number): void {
+    if (!source) return;
     // Avoid doing a full multipass render at the screen's 60/120 Hz
     // when the camera supplies only 24–30 frames per second.
     if (source.kind === "camera" || source.kind === "video") {
@@ -874,10 +882,10 @@ export async function boot(): Promise<void> {
       copilot.aiStatus === "ml"
         ? "Labels · beta"
         : copilot.aiStatus === "loading"
-          ? "Loading labels…"
+          ? "Loading labels… Basic cues"
           : copilot.aiStatus === "offline"
-            ? "Labels offline"
-            : "Labels off";
+            ? "Basic cues · CV"
+            : "Basic cues · CV";
     const statusLabel = sourceStatusLabel();
     $("visLabel").textContent = hazards ? modelText : statusLabel;
     const spd = speed.speedKmh;
