@@ -114,14 +114,14 @@ export class BasicPipeline implements FramePipeline {
         const mean = box / ((b - a) * (end - top) * 255);
         const dark = Math.min(r0, g0, b0);
         const lamp = smoothstep(0.70, 0.94, Y) * smoothstep(0.015, 0.09, Y - mean);
-        const tMin = mix(0.62, 0.80, lamp);
-        let t = clamp(1 - omega * Math.min(mean, dark) / A, tMin, 1);
+        const tMin = mix(0.16, 0.52, lamp);
+        let t = clamp(1 - omega * dark / A, tMin, 1);
         t = mix(t, 1, lamp * 0.78);
         const J = mix(Y, (Y - A) / Math.max(t, 0.16) + A, omega);
         const mJ = mix(mean, (mean - A) / Math.max(t, 0.16) + A, omega);
         const detail = Math.abs(Y - mean);
         const sky = 1 - smoothstep(0.008, 0.034, detail);
-        const gCap = mix(1, Math.min(2, Math.max(params.cgain, 1)), (1 - 0.96 * sky));
+        const gCap = mix(1, Math.max(params.cgain, 1), (1 - 0.96 * sky));
         const inv = 0.075 / (detail / Math.max(t, 0.16) + 0.004);
         const g = mix(1, clamp(inv, 1, gCap), (1 - sky) * (0.18 + 0.82 * omega));
         const flatAmt = params.flat * (1 - 0.70 * sky) * (1 - lamp) * (0.18 + 0.82 * omega)
@@ -141,15 +141,15 @@ export class BasicPipeline implements FramePipeline {
         const sx = (Yo - center) * stretch;
         const stretched = 0.40 + sx / Math.sqrt(1 + 4.5 * sx * sx);
         Yo = mix(Yo, stretched, stretchAmt * 0.72 * (1 - lamp));
-        Yo = clamp(Yo, 0, 1);
-        Yo = Y + (Yo - Y) / (1 + Math.abs(Yo - Y) / 0.32);
+        Yo = clamp(Yo * Math.max(params.expo, 0.5), 0, 1.25);
+        Yo = Math.pow(clamp(Yo, 0, 1), clamp(params.gam, 0.45, 1.6));
         Yo = mix(Yo, Math.max(Yo, Y), lamp);
         const sat = (Math.max(r0, g0, b0) - Math.min(r0, g0, b0)) / Math.max(Y, 0.04);
         const scale = Yo / Math.max(Y, 0.02);
         let kr = r0 * scale;
         let kg = g0 * scale;
         let kb = b0 * scale;
-        const chromaMix = (0.06 + 0.14 * omega) * (1 - params.mono) * (1 - 0.82 * sat) * (1 - lamp) * (1 - 0.55 * sky);
+        const chromaMix = (0.22 + 0.50 * omega) * (1 - params.mono) * (1 - 0.82 * sat) * (1 - lamp) * (1 - 0.55 * sky);
         if (chromaMix > 0.001) {
           const jr = clamp((r0 - this.air.r) / Math.max(t, 0.16) + this.air.r, 0, 1.6);
           const jg = clamp((g0 - this.air.g) / Math.max(t, 0.16) + this.air.g, 0, 1.6);
@@ -165,16 +165,25 @@ export class BasicPipeline implements FramePipeline {
           kg /= peak;
           kb /= peak;
         }
+        kr = Math.max(kr, 0);
+        kg = Math.max(kg, 0);
+        kb = Math.max(kb, 0);
+        const recoveredY = 0.299 * kr + 0.587 * kg + 0.114 * kb;
+        const floorRGB = Math.min(r0, g0, b0);
+        const peakRGB = Math.max(r0, g0, b0);
+        const delta = clamp(recoveredY - Y, -floorRGB, 1 - peakRGB);
+        kr = mix(kr, r0 + delta, lamp);
+        kg = mix(kg, g0 + delta, lamp);
+        kb = mix(kb, b0 + delta, lamp);
+        if (Math.max(kr, kg, kb) <= 0.004 && peakRGB > 0.02) {
+          kr = Math.max(kr, r0 * 0.35);
+          kg = Math.max(kg, g0 * 0.35);
+          kb = Math.max(kb, b0 * 0.35);
+        }
         const luma = 0.299 * kr + 0.587 * kg + 0.114 * kb;
         kr = mix(kr, luma, params.mono);
         kg = mix(kg, luma, params.mono);
         kb = mix(kb, luma, params.mono);
-        // Preset exposure/gamma at half strength, matching WebGL.
-        const expo = 1 + (params.expo - 1) * 0.5;
-        const gam = 1 + (params.gam - 1) * 0.5;
-        kr = Math.pow(clamp(kr * expo, 0, 1), gam);
-        kg = Math.pow(clamp(kg * expo, 0, 1), gam);
-        kb = Math.pow(clamp(kb * expo, 0, 1), gam);
         const s = clamp(mixStrength, 0, 1);
         const outR = clamp(kr, 0, 1);
         const outG = clamp(kg, 0, 1) * (1 - 0.16 * params.warmth);

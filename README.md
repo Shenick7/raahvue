@@ -6,7 +6,7 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 
 ## Features
 
-- WebGL2 pipeline with WebGL1 fallback, bounded dark-channel luminance recovery, adaptive local contrast, and Smart Auto scene tuning
+- WebGL2 pipeline with WebGL1 fallback, Dark Channel Prior dehaze, inverse-detail local contrast, and Smart Auto scene tuning
 - Dense Fog default with a live Strength slider, Before/After compare on by default, Hold for Original, and a one-tap foggy road photo test
 - On-device object detection (COCO-SSD, loaded in the background) with a CV fallback that never blocks the app
 - Tail-light / brake-light pair tracking and oncoming high-beam lock, even when the ML model is offline
@@ -20,10 +20,7 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 - Route weather for example route presets (route inputs start empty), hourly fog forecast samples on the forecast map, and departure comparison; planner percentages are shares of route forecast samples, not probabilities
 - Dashcam recording with burned-in time, speed, image status, and RAAHVUE overlay
 - English UI plus installable PWA
-- Road Sketch preset (key 0): simplified luminance bands with ink outlines and amber lane ridges from the real image — not object detection; WebGL only
-- Fullscreen cockpit button (key F) with best-effort landscape lock for dash mounts; honest toast where the browser has no element fullscreen
-- Preset exposure/gamma/flatten values are consumed by both the WebGL shader and the CPU fallback
-- Keyboard on desktop: Space hold original, C compare, M voice mute, H HUD mirror, F fullscreen, 0 Road Sketch
+- Keyboard on desktop: Space hold original, C compare, M voice mute, H HUD mirror
 - Landing puts the real camera, foggy road photo test, and route weather first
 - Live rear camera, photo/video testing, compare wipe, Pro Lab, capture, and PWA offline shell
 

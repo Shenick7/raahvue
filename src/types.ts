@@ -7,7 +7,6 @@ export type PresetId =
   | "rain"
   | "lane"
   | "amber"
-  | "sketch"
   | "off"
   | "custom";
 
@@ -33,8 +32,6 @@ export interface TuneParams {
   nr: number;
   dn: number;
   mono: number;
-  /** 0 = photographic, 1 = simplified Road Sketch abstraction. */
-  toon: number;
 }
 
 export interface SceneStats {

@@ -18,7 +18,7 @@ export function readVisibility(stats: SceneStats, wetHint = false, meteoVisibili
     visibilityLabel:
       vis != null
         ? `${vis} m · Open-Meteo`
-        : `Haze: ${hazeClass} · est. from camera contrast`,
+        : `Haze: ${hazeClass} · est.`,
     haze,
     luma,
     hazeClass,
