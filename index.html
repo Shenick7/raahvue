@@ -206,12 +206,14 @@
       <aside class="sheet" id="tune" data-testid="tune-drawer">
         <div class="sheet-head">
           <h2 data-i18n="proLab">Pro Lab</h2>
-          <button class="linkish" id="btnReset" data-testid="reset" data-i18n="reset">Reset</button>
+          <span class="sheet-head-actions">
+            <button class="linkish" id="btnReset" data-testid="reset" data-i18n="reset">Reset</button>
+            <button class="linkish" data-close data-testid="tune-close" data-i18n="close">Close</button>
+          </span>
         </div>
         <canvas id="hist" width="280" height="64" data-testid="histogram"></canvas>
         <div id="sliders"></div>
         <p class="drawer-note" data-i18n="tuneNote">Smart Auto keeps these moving. Open Pro Lab only when you want manual control.</p>
-        <button class="linkish" data-close data-i18n="close">Close</button>
       </aside>
 
       <aside class="rail" id="rail" data-testid="desktop-rail">
@@ -229,7 +231,7 @@
           <h2 data-i18n="routeAhead">Route ahead</h2>
           <p id="railRoute" data-testid="rail-route" data-i18n="demoRouteIdle">Simulated route countdown starts with a demo scene</p>
           <p class="fine" data-fog-card data-testid="rail-fog">Open Route for a forecast.</p>
-          <button class="sheet-btn" id="btnRouteDesk" data-testid="route-toggle-desk" data-i18n="routeAhead">Route ahead</button>
+          <button class="sheet-btn" id="btnRouteDesk" data-testid="route-toggle-desk" data-i18n="routeAheadToggle">Toggle route ahead</button>
         </section>
         <section class="rail-card">
           <h2 data-i18n="hazardLog">Hazard log</h2>

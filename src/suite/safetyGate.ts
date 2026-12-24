@@ -8,7 +8,7 @@ export function hasSafetyAck(): boolean {
   }
 }
 
-export function mountSafetyGate(): void {
+export function mountSafetyGate(onDismiss?: () => void): void {
   const gate = document.getElementById("safetyGate");
   const button = document.getElementById("btnSafetyAck");
   if (!gate || !button) return;
@@ -22,7 +22,10 @@ export function mountSafetyGate(): void {
     gate.setAttribute("aria-hidden", open ? "false" : "true");
     document.body.classList.toggle("gate-open", open);
     if (open) button.focus();
-    else document.getElementById("btnCamera")?.focus();
+    else {
+      document.getElementById("btnCamera")?.focus();
+      onDismiss?.();
+    }
   };
   button.addEventListener("click", () => {
     accepted = true;

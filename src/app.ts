@@ -110,6 +110,7 @@ export async function boot(): Promise<void> {
     isDemo: () => source?.kind === "demo",
     openInfo: () => openAbout(landing.classList.contains("hidden") === false),
     enterCockpitHome: () => {
+      dismissSheets();
       if (!source) {
         app.classList.add("hidden");
         landing.classList.remove("hidden");
@@ -120,6 +121,7 @@ export async function boot(): Promise<void> {
         suite.onCockpitEnter();
       }
     },
+    closeSheets: () => dismissSheets(),
   });
 
   let source: FrameSource | null = null;
@@ -171,9 +173,16 @@ export async function boot(): Promise<void> {
   if (preview) preview.src = FOG_PHOTO_URL;
   mountEyesGuides();
   applyI18n();
-  mountSafetyGate();
+  mountSafetyGate(() => syncChromeHeight());
   suite.boot();
   window.addEventListener("resize", syncChromeHeight);
+  const chromeEl = document.getElementById("chrome");
+  const tabsEl = document.getElementById("pillTabs");
+  if ("ResizeObserver" in window) {
+    const chromeObserver = new ResizeObserver(() => syncChromeHeight());
+    if (chromeEl) chromeObserver.observe(chromeEl);
+    if (tabsEl) chromeObserver.observe(tabsEl);
+  }
   syncChromeHeight();
   syncUi();
 
@@ -1109,6 +1118,7 @@ export async function boot(): Promise<void> {
   function openSheet(id: (typeof SHEETS)[number]): void {
     SHEETS.forEach((s) => $(s).classList.toggle("open", s === id));
     $("sheetBackdrop").classList.remove("hidden");
+    app.classList.add("sheet-open");
     bumpIdle();
     if (id === "tune") {
       drawHist();
@@ -1116,11 +1126,16 @@ export async function boot(): Promise<void> {
     }
   }
 
-  function closeSheets(): void {
+  function dismissSheets(): void {
     SHEETS.forEach((s) => $(s).classList.remove("open"));
     $("sheetBackdrop").classList.add("hidden");
     app.classList.remove("sheet-open");
     document.body.classList.remove("info-only");
+  }
+
+  function closeSheets(): void {
+    const restoreHome = !source && document.body.classList.contains("info-only");
+    dismissSheets();
     if (!source && suite.view === "cockpit") {
       app.classList.add("hidden");
       landing.classList.remove("hidden");
@@ -1128,6 +1143,9 @@ export async function boot(): Promise<void> {
     } else if (!source && suite.view !== "cockpit") {
       app.classList.add("hidden");
       suite.setView(suite.view);
+    } else if (restoreHome && !source) {
+      app.classList.add("hidden");
+      landing.classList.remove("hidden");
     }
   }
 
@@ -1135,6 +1153,10 @@ export async function boot(): Promise<void> {
     const chrome = document.getElementById("chrome");
     if (!chrome || chrome.offsetHeight < 8) return;
     document.documentElement.style.setProperty("--chrome-h", `${chrome.offsetHeight}px`);
+    const tabs = document.getElementById("pillTabs");
+    if (tabs && tabs.offsetHeight >= 8) {
+      document.documentElement.style.setProperty("--tabs-h", `${tabs.offsetHeight}px`);
+    }
   }
 
   function bumpIdle(): void {

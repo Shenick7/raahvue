@@ -12,6 +12,8 @@
   --safe-b: env(safe-area-inset-bottom);
   --safe-l: env(safe-area-inset-left);
   --safe-r: env(safe-area-inset-right);
+  --chrome-h: 56px;
+  --tabs-h: 72px;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -235,7 +237,7 @@ body.gate-open { overflow: hidden; }
 }
 body.gate-open .sim-banner { display: none; }
 body:has(#simBanner:not(.hidden)) .hud-stack { top: calc(var(--safe-t) + 122px); }
-body:has(#simBanner:not(.hidden)) .views-chip { top: calc(var(--safe-t) + 122px); }
+body:has(#simBanner:not(.hidden)) .views-chip { top: calc(var(--safe-t) + 10px); }
 body:has(#simBanner:not(.hidden)) #landing,
 body:has(#simBanner:not(.hidden)) .suite {
   padding-top: calc(var(--safe-t) + var(--chrome-h, 56px) + 76px);
@@ -289,8 +291,9 @@ body:has(#simBanner:not(.hidden)) .suite {
   white-space: nowrap;
 }
 .chrome .chip {
-  min-height: 32px;
-  padding: 5px 10px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 10px;
   border-radius: 999px;
   font-size: 12px;
   white-space: nowrap;
@@ -307,6 +310,14 @@ body:has(#simBanner:not(.hidden)) .suite {
   white-space: normal;
   line-height: 1.15;
   min-width: 0;
+}
+.pill-tabs button {
+  min-height: 44px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
 .desk-nav button.on, .pill-tabs button.on {
   border-color: var(--cyan);
@@ -336,8 +347,10 @@ body:has(#simBanner:not(.hidden)) .suite {
 .ios-guide p { margin: 0; flex: 1; line-height: 1.35; }
 .ios-guide-close {
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -384,9 +397,12 @@ body.info-only .app {
   background: #05080c;
 }
 body.info-only .sheet.about {
+  top: calc(var(--safe-t) + var(--chrome-h, 56px) + 8px);
+  bottom: calc(var(--tabs-h, 72px) + env(safe-area-inset-bottom));
   left: 12px;
   right: 12px;
   width: auto;
+  max-height: none;
   transform: none;
 }
 body.info-only .pill-tabs { z-index: 40; }
@@ -400,14 +416,17 @@ body.cockpit-live .views-chip { display: inline-flex; }
   z-index: 6;
   top: calc(var(--safe-t) + 10px);
   right: 10px;
-  min-height: 36px;
-  padding: 6px 10px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 12px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: rgba(0, 0, 0, 0.72);
   color: var(--cyan);
   font-size: 12px;
   font-weight: 700;
+  align-items: center;
+  justify-content: center;
 }
 .hud-stack {
   position: absolute;
@@ -487,6 +506,13 @@ body.cockpit-live .views-chip { display: inline-flex; }
 .fog-card h3, .plan-card h3 { margin: 0 0 6px; color: var(--cyan); font-size: 14px; }
 .plan-card.best { border-color: var(--green); }
 .plan-grid { display: grid; gap: 10px; }
+.plan-grid > .plan-summary {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #c5d5e0;
+  font-size: 13px;
+  line-height: 1.4;
+}
 .map-wrap { position: relative; height: min(38vh, 420px); border-radius: 16px; overflow: hidden; border: 1px solid #1c2a36; }
 #weatherMap { height: 100%; background: #0b1218; }
 .dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.65); }
@@ -518,7 +544,17 @@ body.cockpit-live .views-chip { display: inline-flex; }
   color: var(--mut);
   font-size: 13px;
 }
-.linkish { background: none; border: 0; color: var(--cyan); padding: 0; }
+.linkish {
+  background: none;
+  border: 0;
+  color: var(--cyan);
+  padding: 8px 10px;
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
 
 .app { position: fixed; inset: 0; background: #000; }
 .app.sheet-open { z-index: 34; }
@@ -545,22 +581,24 @@ body.cockpit-live .views-chip { display: inline-flex; }
   position: absolute;
   z-index: 5;
   top: calc(var(--safe-t) + 10px);
-  left: 50%;
-  transform: translateX(-50%);
+  left: 10px;
+  right: auto;
+  transform: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: 8px;
+  padding: 8px 10px;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.72);
   border: 1px solid var(--line);
-  max-width: calc(100vw - 20px);
+  max-width: calc(100vw - 96px);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
 }
-.tele-main { display: flex; gap: 8px; align-items: baseline; }
+.tele-main { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .cond { color: var(--amber); font-weight: 800; letter-spacing: 0.04em; font-size: 12px; white-space: nowrap; }
-.vis { color: var(--cyan); font-weight: 700; }
+.vis { color: var(--cyan); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .tele-speed { border: 0; padding: 4px; background: transparent; color: var(--txt); font-weight: 700; cursor: pointer; }
 .tele-speed .sep, .tele-speed .unit { color: var(--mut); font-weight: 600; }
 .tele-speed.over { color: var(--crimson); animation: pulse 1s ease-in-out infinite; }
@@ -681,7 +719,7 @@ body.cockpit-live .views-chip { display: inline-flex; }
   z-index: 5;
   left: 10px;
   right: 10px;
-  bottom: calc(var(--safe-b) + 118px);
+  bottom: calc(var(--safe-b) + 136px);
   display: flex;
   gap: 8px;
   align-items: center;
@@ -736,8 +774,8 @@ body.cockpit-live .views-chip { display: inline-flex; }
   z-index: 8;
   left: 8px;
   right: 8px;
-  bottom: calc(104px + env(safe-area-inset-bottom));
-  max-height: min(72vh, 620px);
+  bottom: calc(var(--tabs-h, 72px) + 16px + env(safe-area-inset-bottom));
+  max-height: min(72vh, 620px, calc(100dvh - var(--safe-t) - var(--chrome-h, 56px) - var(--tabs-h, 72px) - env(safe-area-inset-bottom) - 24px));
   overflow: auto;
   overflow-x: hidden;
   background: var(--panel);
@@ -748,18 +786,29 @@ body.cockpit-live .views-chip { display: inline-flex; }
 }
 body.cockpit-live .sheet {
   bottom: calc(var(--safe-b) + 8px);
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 16px);
+}
+body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 124px);
 }
 .sheet.open { display: block; }
 .sheet-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 10px;
   position: sticky;
   top: 0;
   z-index: 1;
   padding-bottom: 6px;
   background: var(--panel);
+}
+.sheet-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
 }
 .sheet h2 { margin: 0; color: var(--cyan); font-size: 16px; }
 .mode-grid, .more-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -886,7 +935,7 @@ body.cockpit-live .sheet {
   .dock { grid-template-columns: repeat(4, 1fr); }
   .chrome { gap: 6px; padding-left: 10px; padding-right: 10px; }
   .chrome-brand strong { font-size: 15px; }
-  .chrome .chip { padding: 5px 8px; }
+  .chrome .chip { padding: 8px 8px; }
   .route-form { grid-template-columns: 1fr; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
@@ -925,17 +974,46 @@ body.cockpit-live .sheet {
   .strength-bar { bottom: calc(var(--safe-b) + 64px); }
   .fog-mini, .next-mini { display: none; }
   .dock-btn { min-height: 42px; padding: 6px 4px; font-size: 11px; }
-  .sheet { max-height: 78vh; }
+  .chrome .chip,
+  .pill-tabs button,
+  .views-chip,
+  .linkish {
+    min-height: 40px;
+  }
+  .ios-guide-close {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .sheet {
+    max-height: min(78vh, calc(100dvh - var(--safe-t) - var(--chrome-h, 48px) - var(--tabs-h, 60px) - env(safe-area-inset-bottom) - 16px));
+  }
+  body.cockpit-live .sheet {
+    max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 12px);
+  }
+  body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
+    max-height: calc(100dvh - 132px);
+  }
+  body.info-only .sheet.about {
+    top: calc(var(--chrome-h, 48px) + 6px);
+    bottom: calc(var(--tabs-h, 64px) + 8px);
+  }
+  .cam-tools { bottom: calc(var(--safe-b) + 64px); }
+  .views-chip { top: calc(var(--safe-t) + 6px); min-height: 40px; }
 }
 @media (min-width: 900px) {
   .desk-nav { display: flex; }
   .pill-tabs { display: none !important; }
   body.cockpit-live .chrome { display: flex; }
   body.cockpit-live .views-chip { display: none; }
-  .app { top: 58px; }
+  .app { top: var(--chrome-h, 58px); }
   #landing { padding-top: calc(var(--safe-t) + 78px); padding-bottom: 22px; }
   .suite { padding-top: calc(var(--chrome-h, 64px) + 12px); padding-bottom: 24px; }
-  .sheet { bottom: 16px; }
+  .sheet {
+    bottom: 16px;
+    max-height: calc(100dvh - var(--chrome-h, 58px) - 32px);
+  }
   .hud-stack { top: 16px; }
   .map-wrap { height: min(52vh, 480px); }
   .plan-grid { grid-template-columns: repeat(3, 1fr); }
@@ -946,10 +1024,19 @@ body.cockpit-live .sheet {
   .demo-card canvas { height: 128px; }
   .sheet { left: auto; width: min(420px, calc(100vw - 380px)); right: 360px; }
   body.info-only .sheet.about {
+    top: calc(var(--safe-t) + var(--chrome-h, 64px) + 12px);
+    bottom: 24px;
     left: 50%;
     right: auto;
     width: min(440px, calc(100vw - 32px));
+    max-height: none;
     transform: translateX(-50%);
+  }
+  body.cockpit-live .sheet {
+    max-height: calc(100dvh - var(--chrome-h, 58px) - 32px);
+  }
+  body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
+    max-height: calc(100dvh - var(--chrome-h, 58px) - 96px);
   }
   .app {
     display: grid;
@@ -980,14 +1067,38 @@ body.cockpit-live .sheet {
 
 @media (min-width: 900px) {
   .sim-banner { top: calc(var(--safe-t) + 68px); }
+  body.cockpit-live .sim-banner {
+    left: calc((100vw - 348px) / 2);
+    width: min(620px, calc(100vw - 348px - 24px));
+  }
   body:has(#simBanner:not(.hidden)) .hud-stack { top: 80px; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
   .sim-banner { top: calc(var(--safe-t) + 50px); }
   body:has(#simBanner:not(.hidden)) .hud-stack { top: calc(var(--safe-t) + 112px); }
-  body:has(#simBanner:not(.hidden)) .views-chip { top: calc(var(--safe-t) + 112px); }
+  body:has(#simBanner:not(.hidden)) .views-chip { top: calc(var(--safe-t) + 6px); }
   body:has(#simBanner:not(.hidden)) #landing,
   body:has(#simBanner:not(.hidden)) .suite {
     padding-top: calc(var(--safe-t) + var(--chrome-h, 56px) + 66px);
   }
+}
+
+body.guide-open #landing,
+body.guide-open .suite {
+  padding-top: calc(var(--safe-t) + var(--chrome-h, 56px) + 78px);
+}
+@media (orientation: landscape) and (max-height: 480px) {
+  body.guide-open #landing,
+  body.guide-open .suite {
+    padding-top: calc(var(--chrome-h, 48px) + 78px);
+  }
+}
+@media (min-width: 900px) {
+  body.guide-open #landing,
+  body.guide-open .suite {
+    padding-top: calc(var(--safe-t) + var(--chrome-h, 64px) + 78px);
+  }
+}
+@media (display-mode: standalone) {
+  #btnInstall { display: none !important; }
 }
