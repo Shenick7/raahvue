@@ -72,8 +72,8 @@ function alertFor(t: Track): string | null {
   // never a pedestrian, brake lights or high beams as fact.
   if (t.source === "cv") {
     if (t.kind === "person" && t.proximity !== "far") return `POSSIBLE FIGURE PATTERN ${side}`;
-    if (t.kind === "taillight" && t.proximity !== "far") return "POSSIBLE LIGHT PATTERN AHEAD";
-    if (t.kind === "headlight" && t.proximity !== "far") return "POSSIBLE BRIGHT LIGHT PATTERN AHEAD";
+    if (t.kind === "taillight" && t.proximity !== "far") return "LIGHT CUE · BRAKE LIGHTS";
+    if (t.kind === "headlight" && t.proximity !== "far") return "LIGHT CUE · HIGH BEAMS";
     if ((t.kind === "vehicle" || t.kind === "bike") && t.closing) return "POSSIBLE LIGHT PATTERN CLOSING";
     if (t.kind === "animal" && t.proximity !== "far") return `POSSIBLE FIGURE PATTERN ${side}`;
     return null;

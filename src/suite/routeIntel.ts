@@ -13,6 +13,8 @@ export interface LatLon {
 
 export interface RoutePoint extends LatLon {
   km: number;
+  /** Index into `RouteIntel.geometry` for this sample. Optional on cached data. */
+  geomIndex?: number;
 }
 
 export interface HourSample {
@@ -36,6 +38,8 @@ export interface SegmentForecast {
   tempC: number | null;
   dewC: number | null;
   hours: HourSample[];
+  /** Index into `RouteIntel.geometry`. Optional for cached forecasts saved before this field existed. */
+  geomIndex?: number;
 }
 
 export interface RouteIntel {
@@ -59,6 +63,11 @@ export interface RouteIntel {
   utcOffsetSeconds: number;
   timezone: string;
   fetchedAt: number;
+  /** True when this forecast was served from the local route cache. */
+  cached?: boolean;
+  /** Original query names, used to match the offline cache. */
+  queryOrigin?: string;
+  queryDestination?: string;
 }
 
 export const ROUTE_PRESETS: { id: string; origin: string; destination: string }[] = [
@@ -68,7 +77,13 @@ export const ROUTE_PRESETS: { id: string; origin: string; destination: string }[
   { id: "blr-mysuru", origin: "Bengaluru", destination: "Mysuru" },
 ];
 
-const CACHE_KEY = "raahvue.routeIntel.v3";
+export const SAME_LOCATION_ERROR = "Origin and destination are the same location — choose two different places.";
+export const CACHE_KEY = "raahvue.routeIntel.v4";
+const LEGACY_CACHE_KEY = "raahvue.routeIntel.v3";
+const CACHE_LIMIT = 5;
+const ONLINE_FRESH_MS = 60 * 60 * 1000;
+const OFFLINE_CACHE_MS = 12 * 60 * 60 * 1000;
+const SAME_PLACE_KM = 0.5;
 
 const KNOWN: Record<string, LatLon> = {
   ambur: { lat: 12.79163, lon: 78.71644, label: "Ambur, Tamil Nadu" },
@@ -94,6 +109,19 @@ interface ForecastRow {
     temperature_2m?: (number | null)[];
     dew_point_2m?: (number | null)[];
   };
+}
+
+interface RouteCacheStore {
+  routes: RouteIntel[];
+}
+
+export interface CacheLookup {
+  originName?: string;
+  destName?: string;
+  origin?: LatLon;
+  destination?: LatLon;
+  offline?: boolean;
+  now?: number;
 }
 
 export async function geocodePlace(name: string): Promise<LatLon> {
@@ -125,8 +153,25 @@ export async function geocodePlace(name: string): Promise<LatLon> {
 }
 
 export async function buildRouteIntel(originName: string, destName: string, originFix?: LatLon, isCurrent = () => true): Promise<RouteIntel> {
-  const origin = originFix ?? (await geocodePlace(originName));
-  const destination = await geocodePlace(destName);
+  const offline = isOffline();
+  let origin: LatLon;
+  let destination: LatLon;
+  try {
+    origin = originFix ?? (await geocodePlace(originName));
+    destination = await geocodePlace(destName);
+  } catch (err) {
+    const cached = findCachedRoute({
+      originName,
+      destName,
+      origin: originFix,
+      offline: true,
+    });
+    if (cached) return serveCachedRoute(cached, originFix);
+    throw err instanceof Error ? err : new Error("Geocoding failed");
+  }
+  if (haversineKm(origin, destination) < SAME_PLACE_KM) {
+    throw new Error(SAME_LOCATION_ERROR);
+  }
   const routed = await fetchRoad(origin, destination);
   const points = sampleRoute(routed.geometry, routed.sampleDistanceKm, 10);
   let weatherOffline = false;
@@ -143,16 +188,15 @@ export async function buildRouteIntel(originName: string, destName: string, orig
     segments = points.map((p) => emptySegment(p));
   }
   if (weatherOffline) {
-    const cached = loadRouteCache();
-    if (cached && sameRoute(cached, origin, destination)) {
-      return refreshRouteNow({
-        ...cached,
-        origin,
-        destination,
-        geocodeNote: geocodeNoteFor(origin, destination),
-        weatherOffline: true,
-        fallback: routed.fallback || cached.fallback,
-      });
+    const cached = findCachedRoute({
+      originName,
+      destName,
+      origin,
+      destination,
+      offline: offline || weatherOffline,
+    });
+    if (cached && hourlyCoversNow(cached)) {
+      return serveCachedRoute(cached, origin, destination);
     }
   }
   const intel = refreshRouteNow({
@@ -170,38 +214,48 @@ export async function buildRouteIntel(originName: string, destName: string, orig
     utcOffsetSeconds,
     timezone,
     fetchedAt: Date.now(),
+    queryOrigin: originName,
+    queryDestination: destName,
   });
   if (isCurrent() && !intel.weatherOffline) saveRouteCache(intel);
   return intel;
 }
 
-export function loadRouteCache(): RouteIntel | null {
-  try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as RouteIntel;
-    if (!fresh(parsed, Date.now())) return null;
-    return refreshRouteNow({
-      ...parsed,
-      geocodeNote: parsed.geocodeNote ?? geocodeNoteFor(parsed.origin, parsed.destination),
-      weatherOffline: !!parsed.weatherOffline,
-      utcOffsetSeconds: parsed.utcOffsetSeconds ?? browserOffsetSeconds(),
-      timezone: parsed.timezone ?? "local",
-    });
-  } catch {
-    return null;
-  }
+export function loadRouteCache(lookup: CacheLookup = {}): RouteIntel | null {
+  const now = lookup.now ?? Date.now();
+  const offline = lookup.offline ?? isOffline();
+  const hit = findCachedRoute({ ...lookup, offline, now });
+  if (!hit) return null;
+  return serveCachedRoute(hit);
 }
 
-function fresh(intel: RouteIntel, now: number): boolean {
-  const age = now - intel.fetchedAt;
-  return age >= 0 && age < 3600000;
+export function saveRouteCache(intel: RouteIntel): void {
+  try {
+    const store = readCacheStore();
+    const next = [
+      intel,
+      ...store.routes.filter((route) => !sameCachedRoute(route, intel)),
+    ].slice(0, CACHE_LIMIT);
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ routes: next }));
+  } catch {
+    /* ignore */
+  }
 }
 
 export function refreshRouteNow(intel: RouteIntel, now = Date.now()): RouteIntel {
   const segments = intel.segments.map((seg) => {
     const sample = currentHourSample(seg.hours, intel.utcOffsetSeconds, now);
-    if (!sample || !fresh(intel, now)) return { ...emptySegment(seg), hours: [] };
+    if (!sample) {
+      return {
+        ...seg,
+        visibilityM: null,
+        weatherCode: null,
+        precipitation: null,
+        humidity: null,
+        tempC: null,
+        dewC: null,
+      };
+    }
     return {
       ...seg,
       visibilityM: sample.visibilityM,
@@ -221,7 +275,7 @@ export function refreshRouteNow(intel: RouteIntel, now = Date.now()): RouteIntel
     distanceKm: intel.fallback ? null : positiveOrNull(intel.distanceKm),
     durationMin: intel.fallback ? null : positiveOrNull(intel.durationMin),
     geocodeNote: intel.geocodeNote ?? geocodeNoteFor(intel.origin, intel.destination),
-    weatherOffline: intel.weatherOffline || segments.some(s => s.visibilityM == null),
+    weatherOffline: intel.weatherOffline || segments.some((s) => s.visibilityM == null),
   };
   // Segment km along a fallback corridor are internal sample spacing only,
   // so there is no honest "clear in N km" to report.
@@ -254,6 +308,38 @@ export function currentHourSample(hours: HourSample[], offsetSec: number, now = 
 
 export function segmentAtHour(segment: SegmentForecast, hourIsoPrefix: string): HourSample | null {
   return segment.hours.find((h) => h.time.startsWith(hourIsoPrefix)) ?? null;
+}
+
+export function sampleRoute(geometry: [number, number][], sampleDistanceKm: number, count: number): RoutePoint[] {
+  const n = Math.max(8, Math.min(12, count));
+  if (!geometry.length) return [];
+  const cum = cumulativeKm(geometry);
+  const totalKm = cum[cum.length - 1] ?? 0;
+  const spacingKm = totalKm > 0 ? totalKm : Number.isFinite(sampleDistanceKm) && sampleDistanceKm > 0 ? sampleDistanceKm : 0;
+  const out: RoutePoint[] = [];
+  for (let i = 0; i < n; i++) {
+    const frac = n === 1 ? 0 : i / (n - 1);
+    const targetKm = frac * totalKm;
+    const sample = pointAtDistance(geometry, cum, targetKm);
+    out.push({
+      lat: sample.lat,
+      lon: sample.lon,
+      label: `Forecast sample ${i + 1}`,
+      km: frac * spacingKm,
+      geomIndex: sample.geomIndex,
+    });
+  }
+  return out;
+}
+
+export function haversineKm(a: LatLon, b: LatLon): number {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
 }
 
 async function fetchRoad(
@@ -333,6 +419,7 @@ async function fetchHourly(
       km: p.km,
       lat: p.lat,
       lon: p.lon,
+      geomIndex: p.geomIndex,
       visibilityM: now?.visibilityM ?? null,
       weatherCode: now?.weatherCode ?? null,
       precipitation: now?.precipitation ?? null,
@@ -345,19 +432,45 @@ async function fetchHourly(
   return { segments, utcOffsetSeconds, timezone };
 }
 
-function sampleRoute(geometry: [number, number][], sampleDistanceKm: number, count: number): RoutePoint[] {
-  const n = Math.max(8, Math.min(12, count));
-  const spacingKm = Number.isFinite(sampleDistanceKm) && sampleDistanceKm > 0 ? sampleDistanceKm : 0;
-  const out: RoutePoint[] = [];
-  for (let i = 0; i < n; i++) {
-    const frac = i / (n - 1);
-    const idx = Math.round(frac * (geometry.length - 1));
-    const [lon, lat] = geometry[idx];
-    // km is sample spacing along the (possibly approximate) corridor; the
-    // label stays neutral so it is never read as a measured road position.
-    out.push({ lat, lon, label: `Forecast sample ${i + 1}`, km: frac * spacingKm });
+function cumulativeKm(geometry: [number, number][]): number[] {
+  const cum = [0];
+  for (let i = 1; i < geometry.length; i++) {
+    const [lon0, lat0] = geometry[i - 1];
+    const [lon1, lat1] = geometry[i];
+    cum.push(cum[i - 1] + haversineKm({ lat: lat0, lon: lon0, label: "" }, { lat: lat1, lon: lon1, label: "" }));
   }
-  return out;
+  return cum;
+}
+
+function pointAtDistance(
+  geometry: [number, number][],
+  cum: number[],
+  targetKm: number,
+): { lat: number; lon: number; geomIndex: number } {
+  const last = geometry.length - 1;
+  if (last <= 0) {
+    const [lon, lat] = geometry[0];
+    return { lat, lon, geomIndex: 0 };
+  }
+  const total = cum[last] ?? 0;
+  if (total <= 0) {
+    const [lon, lat] = geometry[0];
+    return { lat, lon, geomIndex: 0 };
+  }
+  const clamped = Math.min(total, Math.max(0, targetKm));
+  let i = 0;
+  while (i < last - 1 && (cum[i + 1] ?? 0) < clamped) i += 1;
+  const startKm = cum[i] ?? 0;
+  const endKm = cum[i + 1] ?? startKm;
+  const span = endKm - startKm;
+  const t = span > 0 ? (clamped - startKm) / span : 0;
+  const [lon0, lat0] = geometry[i];
+  const [lon1, lat1] = geometry[i + 1];
+  return {
+    lat: lat0 + (lat1 - lat0) * t,
+    lon: lon0 + (lon1 - lon0) * t,
+    geomIndex: t < 0.5 ? i : i + 1,
+  };
 }
 
 function positiveOrNull(value: number | null | undefined): number | null {
@@ -371,11 +484,12 @@ function geocodeNoteFor(origin?: LatLon, destination?: LatLon): string | undefin
   return notes.length ? notes.join(" · ") : undefined;
 }
 
-function emptySegment(p: Pick<RoutePoint, "km" | "lat" | "lon">): SegmentForecast {
+function emptySegment(p: Pick<RoutePoint, "km" | "lat" | "lon" | "geomIndex">): SegmentForecast {
   return {
     km: p.km,
     lat: p.lat,
     lon: p.lon,
+    geomIndex: p.geomIndex,
     visibilityM: null,
     weatherCode: null,
     precipitation: null,
@@ -403,7 +517,6 @@ export function nextClearLabel(segments: SegmentForecast[]): string {
   return t("clearInKm", { km: shown });
 }
 
-
 function interpolate(a: LatLon, b: LatLon, n: number): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i < n; i++) {
@@ -413,27 +526,110 @@ function interpolate(a: LatLon, b: LatLon, n: number): [number, number][] {
   return out;
 }
 
-function haversineKm(a: LatLon, b: LatLon): number {
-  const R = 6371;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLon = ((b.lon - a.lon) * Math.PI) / 180;
-  const s =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
-}
-
 function sameRoute(cached: RouteIntel, origin: LatLon, destination: LatLon): boolean {
   const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
   return near(cached.origin.lat, origin.lat) && near(cached.origin.lon, origin.lon) && near(cached.destination.lat, destination.lat) && near(cached.destination.lon, destination.lon);
 }
 
-function saveRouteCache(intel: RouteIntel): void {
+function sameCachedRoute(a: RouteIntel, b: RouteIntel): boolean {
+  if (sameRoute(a, b.origin, b.destination)) return true;
+  return namesMatch(a, b.queryOrigin ?? b.origin.label, b.queryDestination ?? b.destination.label);
+}
+
+function namesMatch(cached: RouteIntel, originName?: string, destName?: string): boolean {
+  if (!originName || !destName) return false;
+  const originKeys = [cached.queryOrigin, cached.origin.label].filter((v): v is string => !!v).map(normalizePlace);
+  const destKeys = [cached.queryDestination, cached.destination.label].filter((v): v is string => !!v).map(normalizePlace);
+  return originKeys.includes(normalizePlace(originName)) && destKeys.includes(normalizePlace(destName));
+}
+
+function normalizePlace(name: string): string {
+  return name.trim().toLowerCase().split(",")[0]?.replace(/\s+/g, " ") ?? "";
+}
+
+function findCachedRoute(lookup: CacheLookup): RouteIntel | null {
+  const now = lookup.now ?? Date.now();
+  const offline = lookup.offline ?? isOffline();
+  const store = readCacheStore();
+  const hasQuery = !!(lookup.originName && lookup.destName) || !!(lookup.origin && lookup.destination);
+  for (const route of store.routes) {
+    if (!cacheUsable(route, now, offline)) continue;
+    if (!hasQuery) return route;
+    if (lookup.origin && lookup.destination && sameRoute(route, lookup.origin, lookup.destination)) return route;
+    if (namesMatch(route, lookup.originName, lookup.destName)) return route;
+    if (lookup.origin && lookup.destName && nearCoord(route.origin, lookup.origin) && namesMatch(route, route.queryOrigin ?? route.origin.label, lookup.destName)) {
+      return route;
+    }
+  }
+  return null;
+}
+
+function nearCoord(a: LatLon, b: LatLon): boolean {
+  return Math.abs(a.lat - b.lat) < 0.05 && Math.abs(a.lon - b.lon) < 0.05;
+}
+
+function cacheUsable(intel: RouteIntel, now: number, offline: boolean): boolean {
+  const age = now - intel.fetchedAt;
+  if (!Number.isFinite(age) || age < 0) return false;
+  if (!offline && age >= ONLINE_FRESH_MS) return false;
+  if (offline && age > OFFLINE_CACHE_MS) return false;
+  return hourlyCoversNow(intel, now);
+}
+
+function hourlyCoversNow(intel: RouteIntel, now = Date.now()): boolean {
+  const hours = intel.segments[0]?.hours ?? [];
+  return currentHourSample(hours, intel.utcOffsetSeconds ?? 0, now) != null;
+}
+
+function serveCachedRoute(cached: RouteIntel, origin?: LatLon, destination?: LatLon): RouteIntel {
+  return refreshRouteNow({
+    ...cached,
+    origin: origin ?? cached.origin,
+    destination: destination ?? cached.destination,
+    geocodeNote: geocodeNoteFor(origin ?? cached.origin, destination ?? cached.destination) ?? cached.geocodeNote,
+    weatherOffline: false,
+    fallback: cached.fallback,
+    cached: true,
+  });
+}
+
+function readCacheStore(): RouteCacheStore {
+  const routes: RouteIntel[] = [];
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(intel));
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as RouteCacheStore | RouteIntel;
+      if (parsed && Array.isArray((parsed as RouteCacheStore).routes)) {
+        routes.push(...(parsed as RouteCacheStore).routes.filter(isRouteIntel));
+      } else if (isRouteIntel(parsed)) {
+        routes.push(parsed);
+      }
+    }
   } catch {
     /* ignore */
   }
+  if (!routes.length) {
+    try {
+      const legacy = localStorage.getItem(LEGACY_CACHE_KEY);
+      if (legacy) {
+        const parsed = JSON.parse(legacy) as RouteIntel;
+        if (isRouteIntel(parsed)) routes.push(parsed);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return { routes };
+}
+
+function isRouteIntel(value: unknown): value is RouteIntel {
+  if (!value || typeof value !== "object") return false;
+  const intel = value as RouteIntel;
+  return !!intel.origin && !!intel.destination && Array.isArray(intel.segments) && typeof intel.fetchedAt === "number";
+}
+
+function isOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
 }
 
 function browserOffsetSeconds(): number {
@@ -443,4 +639,3 @@ function browserOffsetSeconds(): number {
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
-

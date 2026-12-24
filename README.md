@@ -6,23 +6,22 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 
 ## Features
 
-- WebGL2 pipeline with WebGL1 fallback, local contrast enhancement, and Smart Auto scene tuning
+- WebGL2 pipeline with WebGL1 fallback, Dark Channel Prior dehaze, inverse-detail local contrast, and Smart Auto scene tuning
+- Dense Fog default with a live Strength slider, Before/After compare on by default, Hold for Original, and a one-tap foggy road photo test
 - On-device object detection (COCO-SSD, loaded in the background) with a CV fallback that never blocks the app
 - Tail-light / brake-light pair tracking and oncoming high-beam lock, even when the ML model is offline
 - Automotive AR corner brackets with class labels and green / amber / red proximity
 - Image contrast status and optional GPS or simulated speed
-- Opt-in Route Visibility Ahead hourly forecast from Open-Meteo, with a simulated demo countdown that needs no GPS
+- Opt-in Route Visibility Ahead hourly forecast from Open-Meteo
 - Toggleable hands-free voice alerts for forecast visibility changes, with rate limiting; alerts are forecasts from hourly weather data, not measurements of the road right now
-- Optional fixed framing guides without lane detection
 - Phone bottom thumb dock and glanceable telemetry, plus a desktop side rail
 - Branding: RaahVue — A Shenick Jain Product
-- Four views: Cockpit, Route & Map, Planner, and My road notes
+- Three views: Cockpit, Route & Map, and Planner
 - Route weather for example route presets (route inputs start empty), hourly fog forecast samples on the forecast map, and departure comparison; planner percentages are shares of route forecast samples, not probabilities
 - Dashcam recording with burned-in time, speed, image status, and RAAHVUE overlay
 - English UI plus installable PWA
-- My road notes with automatic expiry, no prefilled notes, and no sharing: notes stay only on this device and other users cannot see them
-- Keyboard on desktop: Space compare, M voice mute, H HUD mirror
-- Landing puts the real camera and route weather first; simulated demo scenes sit in a collapsed section labelled not real, and a persistent simulation banner with an Exit demo button stays on screen while a demo runs
+- Keyboard on desktop: Space hold original, C compare, M voice mute, H HUD mirror
+- Landing puts the real camera, foggy road photo test, and route weather first
 - Live rear camera, photo/video testing, compare wipe, Pro Lab, capture, and PWA offline shell
 
 ## Run locally

@@ -4,10 +4,9 @@ import { promptInstall, watchInstall } from "./install";
 import type { WeatherMap } from "./map";
 import { compareDepartures, DEFAULT_DEPARTURES, fogWord, formatVis, type DepartureHour } from "./planner";
 import { predictFog } from "./predict";
-import { addReport, expiryClock, loadReports, type FogReport, type ReportSeverity } from "./reports";
 import { buildRouteIntel, loadRouteCache, refreshRouteNow, ROUTE_PRESETS, type LatLon, type RouteIntel } from "./routeIntel";
 
-export type AppView = "cockpit" | "route" | "planner" | "reports";
+export type AppView = "cockpit" | "route" | "planner";
 
 export interface SuiteHooks {
   voice: VoiceCopilot;
@@ -15,6 +14,7 @@ export interface SuiteHooks {
   isDemo: () => boolean;
   openInfo: () => void;
   enterCockpitHome: () => void;
+  closeSheets: () => void;
 }
 
 export class SuiteController {
@@ -40,8 +40,6 @@ export class SuiteController {
     this.bindChrome();
     this.bindRoute();
     this.bindPlanner();
-    this.bindReports();
-    this.renderReports();
     this.syncOnline();
     window.addEventListener("online", () => this.syncOnline());
     window.addEventListener("offline", () => this.syncOnline());
@@ -56,7 +54,6 @@ export class SuiteController {
         if (this.view === "planner") this.paintPlanner();
         if (this.view === "route") this.paintRoute(this.intel);
       }
-      this.tickReportExpiry();
     }, 1000);
     if (this.intel) {
       this.paintRoute(this.intel);
@@ -72,11 +69,11 @@ export class SuiteController {
   }
 
   setView(view: AppView): void {
+    this.hooks.closeSheets();
     this.view = view;
     document.body.dataset.view = view;
     document.getElementById("view-route")?.classList.toggle("hidden", view !== "route");
     document.getElementById("view-planner")?.classList.toggle("hidden", view !== "planner");
-    document.getElementById("view-reports")?.classList.toggle("hidden", view !== "reports");
     document.querySelectorAll<HTMLButtonElement>("button[data-view]").forEach((b) => {
       b.classList.toggle("on", b.dataset.view === view);
     });
@@ -102,7 +99,6 @@ export class SuiteController {
     if (view === "planner") {
       this.paintPlanner();
     }
-    if (view === "reports") this.renderReports();
     this.paintFogCard();
   }
 
@@ -129,7 +125,13 @@ export class SuiteController {
 
   nextClearLabel(): string {
     if (!this.intel) return "";
+    if (this.intel.weatherOffline || this.intel.fallback) return "Unavailable";
     return this.intel.nextClearLabel;
+  }
+
+  currentVisibilityM(): number | null {
+    const vis = this.intel?.segments[0]?.visibilityM;
+    return vis != null && Number.isFinite(vis) ? vis : null;
   }
 
   /**
@@ -193,7 +195,7 @@ export class SuiteController {
   private async install(): Promise<void> {
     const result = await promptInstall();
     const guide = document.getElementById("iosGuide");
-    if (result === "prompted") {
+    if (result === "prompted" || result === "standalone") {
       guide?.classList.add("hidden");
       document.body.classList.remove("guide-open");
       return;
@@ -203,6 +205,8 @@ export class SuiteController {
       if (copy) copy.textContent = t("iosInstall");
       guide?.classList.remove("hidden");
       document.body.classList.add("guide-open");
+      document.getElementById("landing")?.scrollTo(0, 0);
+      document.querySelectorAll<HTMLElement>(".suite").forEach((el) => el.scrollTo(0, 0));
       return;
     }
     this.hooks.toast(t(result === "android" ? "androidInstall" : "manualInstall"));
@@ -235,12 +239,20 @@ export class SuiteController {
     }
     document.getElementById("togRain")?.addEventListener("click", () => void this.toggleLayer("rain"));
     document.getElementById("togFog")?.addEventListener("click", () => void this.toggleLayer("fog"));
-    document.getElementById("togReports")?.addEventListener("click", () => void this.toggleLayer("reports"));
-    document.getElementById("segmentList")?.addEventListener("click", (e) => {
-      const item = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-km]");
+    const focusSeg = (item: HTMLElement | null) => {
       if (!item) return;
-      const km = Number(item.dataset.km);
-      if (Number.isFinite(km)) this.map?.focusSegment(km);
+      const index = Number(item.dataset.index);
+      if (Number.isInteger(index)) this.map?.focusSegment(index);
+    };
+    document.getElementById("segmentList")?.addEventListener("click", (e) => {
+      focusSeg((e.target as HTMLElement | null)?.closest<HTMLElement>("[data-index]") ?? null);
+    });
+    document.getElementById("segmentList")?.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const item = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-index]");
+      if (!item) return;
+      e.preventDefault();
+      focusSeg(item);
     });
   }
 
@@ -249,14 +261,15 @@ export class SuiteController {
       this.readDepartureInputs();
       this.paintPlanner();
     });
-  }
-
-  private bindReports(): void {
-    document.getElementById("reportForm")?.addEventListener("submit", (e) => {
-      e.preventDefault();
-      this.submitReport();
+    ["depA", "depB", "depC"].forEach((id) => {
+      const el = document.getElementById(id);
+      const update = () => {
+        this.readDepartureInputs();
+        this.paintPlanner();
+      };
+      el?.addEventListener("change", update);
+      el?.addEventListener("input", update);
     });
-    document.getElementById("btnReportGps")?.addEventListener("click", () => this.fillReportGps());
   }
 
   private async runForecast(origin: string, dest: string, originFix?: LatLon): Promise<void> {
@@ -295,8 +308,8 @@ export class SuiteController {
     if (status) {
       const parts = [
         `${intel.origin.label} → ${intel.destination.label}`,
-        ...(intel.weatherOffline ? ["Offline"] : []),
-        new Date(intel.fetchedAt).toLocaleTimeString(),
+        ...(intel.cached ? ["Cached/offline"] : intel.weatherOffline ? ["Offline"] : []),
+        new Date(intel.fetchedAt).toLocaleString(),
       ];
       if (intel.fallback) {
         // Approx. corridor only: no road km/min exist, so none are shown.
@@ -313,8 +326,8 @@ export class SuiteController {
       status.textContent = parts.join(" · ");
     }
     const next = document.getElementById("nextClear");
-    if (intel.weatherOffline || intel.fallback) intel.nextClearLabel = "Unavailable";
-    if (next) next.textContent = `${t("nextClear")}: ${intel.nextClearLabel}`;
+    const nextClearLabel = intel.weatherOffline || intel.fallback ? "Unavailable" : intel.nextClearLabel;
+    if (next) next.textContent = `${t("nextClear")}: ${nextClearLabel}`;
     const list = document.getElementById("segmentList");
     if (list) {
       list.innerHTML = intel.segments
@@ -324,7 +337,7 @@ export class SuiteController {
           // Fallback segment km is internal sample spacing, not a road
           // position: label samples by number instead of inventing km.
           const label = intel.fallback || !Number.isFinite(s.km) ? `Sample ${i + 1}` : `${s.km.toFixed(0)} km`;
-          return `<li class="seg${fog}" data-km="${s.km}" data-testid="segment-${Math.round(s.km)}" role="button" tabindex="0"><b>${label}</b><span>${vis}</span></li>`;
+          return `<li class="seg${fog}" data-index="${i}" data-km="${s.km}" data-testid="segment-${i}" role="button" tabindex="0"><b>${label}</b><span>${vis}</span></li>`;
         })
         .join("");
     }
@@ -355,89 +368,31 @@ export class SuiteController {
       return;
     }
     const plans = compareDepartures(this.intel, this.departures);
-    if (this.intel.weatherOffline || this.intel.fallback || plans.some(p => p.worstVisM == null)) {
+    const usableHours = this.intel.segments.some((seg) => seg.hours.length > 0);
+    if (this.intel.fallback || (!usableHours && this.intel.weatherOffline) || plans.every((p) => p.worstVisM == null)) {
       host.textContent = t("plannerNoData");
       return;
     }
     host.innerHTML = plans
-      .map(
-        (p) => `<article class="plan-card${p.best ? " best" : ""}" data-testid="plan-${p.hour}">
+      .map((p) =>
+        p.worstVisM == null
+          ? `<article class="plan-card" data-testid="plan-${p.hour}">
+          <h3>${p.label}</h3>
+          <p>${t("plannerWindowUnavailable")}</p>
+        </article>`
+          : `<article class="plan-card${p.best ? " best" : ""}" data-testid="plan-${p.hour}">
           <h3>${p.label}${p.best ? ` · ${t("bestWindow")}` : ""}</h3>
           <p>${t("worstVis")}: <b>${formatVis(p.worstVisM)}</b></p>
-          <p>${t("fogRisk")}: <b>${p.fogRisk ?? "—"}% of samples</b></p>
-          <p>${t("rainChance")}: <b>${p.rainChance ?? "—"}% of samples</b></p>
+          <p>${t("fogRisk")}: <b>${p.fogRisk ?? "—"}%</b></p>
+          <p>${t("rainChance")}: <b>${p.rainChance ?? "—"}%</b></p>
           <ol>${p.segments.map((s) => `<li>${s.km.toFixed(0)} km · ${formatVis(s.visibilityM)}${s.foggy ? " · " + fogWord() : ""}</li>`).join("")}</ol>
         </article>`,
       )
       .join("");
     const summary = document.createElement("p");
-    summary.className = "fine";
-    summary.textContent = this.intel.origin.label + " → " + this.intel.destination.label + " · " + this.intel.timezone + " · month-day";
+    summary.className = "plan-summary";
+    summary.textContent = this.intel.origin.label + " → " + this.intel.destination.label + " · " + this.intel.timezone;
     host.prepend(summary);
-  }
-
-  private tickReportExpiry(): void {
-    const host = document.getElementById("reportList");
-    if (!host) return;
-    const reports = loadReports();
-    const cards = host.querySelectorAll(".report-card");
-    if (cards.length !== reports.length) {
-      this.renderReports();
-      return;
-    }
-    reports.forEach((r) => {
-      const line = host.querySelector(`[data-testid="report-${CSS.escape(r.id)}"] [data-expiry]`);
-      if (line) line.textContent = `${t("expiresIn")} ${expiryClock(r)} · Saved on this device only`;
-    });
-  }
-
-  private renderReports(): void {
-    const host = document.getElementById("reportList");
-    if (!host) return;
-    const reports = loadReports();
-    // Personal notes only: no confirm button — nobody else can see a note,
-    // so a confirmation count would only ever be the author confirming
-    // their own note.
-    host.innerHTML = reports.map((r) => reportCard(r)).join("") || `<p class="fine">${t("noReports")}</p>`;
-    this.map?.drawReports(reports);
-  }
-
-  private submitReport(): void {
-    const place = (document.getElementById("reportPlace") as HTMLInputElement | null)?.value || "";
-    const note = (document.getElementById("reportNote") as HTMLInputElement | null)?.value || "";
-    const severity = ((document.getElementById("reportSeverity") as HTMLSelectElement | null)?.value || "fog") as ReportSeverity;
-    const ttl = Number((document.getElementById("reportTtl") as HTMLSelectElement | null)?.value || 60);
-    const latRaw = (document.getElementById("reportLat") as HTMLInputElement | null)?.value;
-    const lonRaw = (document.getElementById("reportLon") as HTMLInputElement | null)?.value;
-    addReport({
-      place: place.trim() || t("unnamed"),
-      note,
-      severity,
-      ttlMin: ttl,
-      lat: latRaw ? Number(latRaw) : null,
-      lon: lonRaw ? Number(lonRaw) : null,
-    });
-    this.renderReports();
-    this.hooks.toast("Saved on this device only.");
-  }
-
-  private fillReportGps(): void {
-    if (!navigator.geolocation) {
-      this.hooks.toast(t("gpsUnavailable"));
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = document.getElementById("reportLat") as HTMLInputElement | null;
-        const lon = document.getElementById("reportLon") as HTMLInputElement | null;
-        const place = document.getElementById("reportPlace") as HTMLInputElement | null;
-        if (lat) lat.value = pos.coords.latitude.toFixed(4);
-        if (lon) lon.value = pos.coords.longitude.toFixed(4);
-        if (place && !place.value) place.value = `${pos.coords.latitude.toFixed(3)}, ${pos.coords.longitude.toFixed(3)}`;
-      },
-      () => this.hooks.toast(t("gpsUnavailable")),
-      { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 },
-    );
   }
 
   private useGpsOrigin(): void {
@@ -485,16 +440,18 @@ export class SuiteController {
       if (!this.map) this.map = new WeatherMap(host);
     }
     await this.map.mount();
+    document.getElementById("togRain")?.classList.toggle("on", this.map.layers.rain);
     if (this.intel) this.map.drawRoute(this.intel);
-    this.map.drawReports(loadReports());
   }
 
-  private async toggleLayer(key: "rain" | "fog" | "reports"): Promise<void> {
+  private async toggleLayer(key: "rain" | "fog"): Promise<void> {
     if (!this.map) await this.ensureMap();
     if (!this.map) return;
-    const next = !this.map.layers[key];
-    await this.map.setLayers({ [key]: next });
-    document.getElementById(key === "rain" ? "togRain" : key === "fog" ? "togFog" : "togReports")?.classList.toggle("on", next);
+    const wanted = !this.map.layers[key];
+    const layers = await this.map.setLayers({ [key]: wanted });
+    const actual = layers[key];
+    document.getElementById(key === "rain" ? "togRain" : "togFog")?.classList.toggle("on", actual);
+    if (key === "rain" && wanted && !actual) this.hooks.toast(t("rainUnavailable"));
   }
 
   private readDepartureInputs(): void {
@@ -525,24 +482,3 @@ export class SuiteController {
   }
 }
 
-function reportCard(r: FogReport): string {
-  const sev =
-    r.severity === "haze" ? t("lightHaze") : r.severity === "zero" ? t("zeroVis") : r.severity === "rain" ? t("heavyRain") : t("denseFog");
-  const note = r.sample ? sampleNote(r) : r.note;
-  return `<article class="report-card" data-testid="report-${r.id}">
-    <header><b>${escapeHtml(r.place)}</b>${r.sample ? `<span class="sample">${t("sample")}</span>` : ""}</header>
-    <p>${escapeHtml(sev)}${note ? " · " + escapeHtml(note) : ""}</p>
-    <p class="fine" data-expiry="${r.expiresAt}">${t("expiresIn")} ${expiryClock(r)} · Saved on this device only</p>
-  </article>`;
-}
-
-function sampleNote(r: FogReport): string {
-  if (r.id.includes("Ambur")) return t("sampleNoteFog");
-  if (r.id.includes("Shoolagiri")) return t("sampleNoteHaze");
-  if (r.id.includes("Yamuna")) return t("sampleNoteRain");
-  return r.note;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch);
-}

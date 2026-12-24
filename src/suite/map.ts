@@ -2,14 +2,12 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { t } from "../i18n";
 import { fetchJson } from "./net";
-import type { FogReport } from "./reports";
 import type { RouteIntel, SegmentForecast } from "./routeIntel";
 import { formatVis } from "./planner";
 
 export interface MapLayers {
   rain: boolean;
   fog: boolean;
-  reports: boolean;
 }
 
 const TILE_HOSTS = [
@@ -27,13 +25,12 @@ export class WeatherMap {
   private routeLayer: L.LayerGroup | null = null;
   private rainLayer: L.TileLayer | null = null;
   private fogLayer: L.LayerGroup | null = null;
-  private reportLayer: L.LayerGroup | null = null;
   private markers = new Map<number, L.CircleMarker>();
   private fallback: HTMLElement | null = null;
   private host: HTMLElement;
   private tileErrors = 0;
   private tileHost = 0;
-  layers: MapLayers = { rain: true, fog: true, reports: true };
+  layers: MapLayers = { rain: true, fog: true };
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -64,9 +61,8 @@ export class WeatherMap {
       this.addBase(TILE_HOSTS[0]);
       this.routeLayer = L.layerGroup().addTo(this.map);
       this.fogLayer = L.layerGroup().addTo(this.map);
-      this.reportLayer = L.layerGroup().addTo(this.map);
       this.addFogLegend();
-      if (this.layers.rain) await this.enableRain();
+      if (this.layers.rain) this.layers.rain = await this.enableRain();
     } catch {
       this.showFallback(t("mapOffline"));
     }
@@ -79,17 +75,16 @@ export class WeatherMap {
     this.routeLayer = null;
     this.rainLayer = null;
     this.fogLayer = null;
-    this.reportLayer = null;
     this.markers.clear();
   }
 
-  async setLayers(next: Partial<MapLayers>): Promise<void> {
+  async setLayers(next: Partial<MapLayers>): Promise<MapLayers> {
     this.layers = { ...this.layers, ...next };
-    if (!this.map) return;
-    if (this.layers.rain) await this.enableRain();
+    if (!this.map) return this.layers;
+    if (this.layers.rain) this.layers.rain = await this.enableRain();
     else this.disableRain();
     this.fogLayer?.[this.layers.fog ? "addTo" : "removeFrom"](this.map);
-    this.reportLayer?.[this.layers.reports ? "addTo" : "removeFrom"](this.map);
+    return this.layers;
   }
 
   clearRoute(): void {
@@ -105,18 +100,18 @@ export class WeatherMap {
     this.markers.clear();
     const latlngs = intel.geometry.map(([lon, lat]) => L.latLng(lat, lon));
     if (latlngs.length) {
+      const dash = intel.fallback ? "8 8" : undefined;
       for (let i = 0; i < intel.segments.length - 1; i++) {
         const a = intel.segments[i];
         const b = intel.segments[i + 1];
-        L.polyline(
-          [
-            [a.lat, a.lon],
-            [b.lat, b.lon],
-          ],
-          { color: visColor(a.visibilityM), weight: 5, opacity: 0.92 },
-        ).addTo(this.routeLayer);
+        L.polyline(roadSlice(intel, a, b), {
+          color: visColor(a.visibilityM),
+          weight: 5,
+          opacity: 0.92,
+          dashArray: dash,
+        }).addTo(this.routeLayer);
       }
-      intel.segments.forEach((seg) => {
+      intel.segments.forEach((seg, i) => {
         const marker = L.circleMarker([seg.lat, seg.lon], {
           radius: 7,
           color: visColor(seg.visibilityM),
@@ -126,7 +121,7 @@ export class WeatherMap {
         });
         marker.bindPopup(popupHtml(seg, intel.fallback));
         marker.addTo(this.routeLayer!);
-        this.markers.set(Math.round(seg.km * 10), marker);
+        this.markers.set(i, marker);
         if ((seg.visibilityM ?? 9999) < 1000) {
           // Fixed-radius marker around one hourly forecast sample point;
           // its size is not the measured extent of any fog bank.
@@ -148,31 +143,11 @@ export class WeatherMap {
     this.map.invalidateSize();
   }
 
-  focusSegment(km: number): void {
-    const marker = this.markers.get(Math.round(km * 10));
+  focusSegment(index: number): void {
+    const marker = this.markers.get(index);
     if (!marker || !this.map) return;
     this.map.setView(marker.getLatLng(), Math.max(this.map.getZoom(), 10));
     marker.openPopup();
-  }
-
-  drawReports(reports: FogReport[]): void {
-    if (!this.map || !this.reportLayer) return;
-    this.reportLayer.clearLayers();
-    reports.forEach((r) => {
-      if (r.lat == null || r.lon == null) return;
-      const marker = L.circleMarker([r.lat, r.lon], {
-        radius: 8,
-        color: "#f59e0b",
-        fillColor: "#f59e0b",
-        fillOpacity: 0.9,
-        weight: 2,
-      });
-      const sev = r.severity === "haze" ? t("lightHaze") : r.severity === "zero" ? t("zeroVis") : r.severity === "rain" ? t("heavyRain") : t("denseFog");
-      marker.bindPopup(
-        `<b>${escapeHtml(r.place)}</b><br>${escapeHtml(sev)}${r.sample ? " · " + t("sample") : ""}<br>Personal note — saved on this device only`,
-      );
-      marker.addTo(this.reportLayer!);
-    });
   }
 
   refreshText(): void {
@@ -184,7 +159,10 @@ export class WeatherMap {
     const legend = new L.Control({ position: "bottomleft" });
     legend.onAdd = () => {
       const el = L.DomUtil.create("div", "fog-legend");
-      el.textContent = `Red circles: ${FOG_SAMPLE_NOTE}.`;
+      el.innerHTML =
+        "Route: <span style=\"color:#34d399\">green</span> ≥2 km, <span style=\"color:#f59e0b\">amber</span> ≥800 m, <span style=\"color:#ef4444\">red</span> &lt;800 m visibility. Red circles: " +
+        FOG_SAMPLE_NOTE +
+        ".";
       el.style.cssText =
         "background:rgba(10,18,28,.82);color:#e8f0f7;padding:4px 8px;border-radius:6px;font-size:11px;line-height:1.35;max-width:240px";
       return el;
@@ -216,8 +194,8 @@ export class WeatherMap {
     if (this.tileErrors >= 6) this.showFallback(t("mapOffline"));
   }
 
-  private async enableRain(): Promise<void> {
-    if (!this.map) return;
+  private async enableRain(): Promise<boolean> {
+    if (!this.map) return false;
     try {
       const json = await fetchJson<{ host?: string; radar?: { past?: { path: string }[] } }>(
         "https://api.rainviewer.com/public/weather-maps.json",
@@ -236,8 +214,10 @@ export class WeatherMap {
       });
       this.rainLayer.on("tileerror", () => undefined);
       this.rainLayer.addTo(this.map);
+      return true;
     } catch {
       this.disableRain();
+      return false;
     }
   }
 
@@ -263,6 +243,37 @@ export function visColor(visibilityM: number | null): string {
   return "#ef4444";
 }
 
+function roadSlice(intel: RouteIntel, a: SegmentForecast, b: SegmentForecast): L.LatLngExpression[] {
+  const geometry = intel.geometry;
+  if (geometry.length < 2) return [[a.lat, a.lon], [b.lat, b.lon]];
+  const start = segmentGeomIndex(a, geometry);
+  const end = segmentGeomIndex(b, geometry);
+  const from = Math.min(start, end);
+  const to = Math.max(start, end);
+  const slice = geometry.slice(from, to + 1).map(([lon, lat]) => [lat, lon] as [number, number]);
+  if (slice.length < 2) return [[a.lat, a.lon], [b.lat, b.lon]];
+  slice[0] = [a.lat, a.lon];
+  slice[slice.length - 1] = [b.lat, b.lon];
+  return slice;
+}
+
+function segmentGeomIndex(seg: SegmentForecast, geometry: [number, number][]): number {
+  if (typeof seg.geomIndex === "number" && Number.isInteger(seg.geomIndex) && seg.geomIndex >= 0 && seg.geomIndex < geometry.length) {
+    return seg.geomIndex;
+  }
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < geometry.length; i++) {
+    const [lon, lat] = geometry[i];
+    const d = (lat - seg.lat) ** 2 + (lon - seg.lon) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
 function popupHtml(seg: SegmentForecast, fallback = false): string {
   // On a fallback corridor the segment km is internal sample spacing, not a
   // road position, so it is not shown.
@@ -270,6 +281,3 @@ function popupHtml(seg: SegmentForecast, fallback = false): string {
   return `<b>${heading}</b><br>${t("visibilityWord")} ${formatVis(seg.visibilityM)}<br>${FOG_SAMPLE_NOTE}.`;
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch);
-}

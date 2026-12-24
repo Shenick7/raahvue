@@ -26,6 +26,8 @@ export interface VisibilityReading {
   visibilityLabel: string;
   haze: number;
   luma: number;
+  hazeClass: "Heavy" | "Moderate" | "Light" | "Clear";
+  meteoVisibilityM: number | null;
 }
 
 export interface CopilotSnapshot {

@@ -11,8 +11,9 @@ import { SpeedSensor } from "./intel/gps";
 import { drawOverlay } from "./intel/overlay";
 import { RouteForecast } from "./intel/route";
 import type { Track, VisibilityReading } from "./intel/types";
-import { phraseFor, VoiceCopilot, voiceOnPhrase } from "./intel/voice";
+import { phraseFor, VoiceCopilot, voiceOnPhrase, voiceSupported } from "./intel/voice";
 import {
+  DEFAULT_STRENGTH,
   PRESETS,
   PRESET_META,
   STORE_KEY,
@@ -21,10 +22,12 @@ import {
   clamp,
   cloneParams,
   lerpParams,
+  syncSliderTune,
 } from "./presets";
-import { CameraSession } from "./sources/camera";
-import { DEMO_SCENES, DemoRenderer } from "./sources/demo";
-import { loadMediaFile } from "./sources/media";
+import { CameraSession, formatCameraError } from "./sources/camera";
+import { DemoRenderer } from "./sources/demo";
+import { classifyMediaFile, loadMediaFile } from "./sources/media";
+import { FOG_PHOTO_URL, loadFoggyRoadPhoto } from "./sources/photo";
 import type { DemoId, FrameSource, PresetId, TuneKey, TuneParams } from "./types";
 import { TUNE_KEYS } from "./types";
 import { DashcamRecorder } from "./suite/dashcam";
@@ -50,8 +53,8 @@ interface Saved {
   split?: number;
   compare?: boolean;
   hazards?: boolean;
-  lanes?: boolean;
   hud?: boolean;
+  strength?: number;
 }
 
 const SHEETS = ["modeSheet", "moreSheet", "sceneSheet", "tune", "about"] as const;
@@ -78,7 +81,7 @@ export async function boot(): Promise<void> {
     pipeline = new FogPipeline(canvas);
   } catch (e) {
     // No WebGL, or the GPU driver rejected a shader. Keep the whole app usable
-    // (route, planner, reports, demos, hazards) on a plain 2D canvas instead of stopping here.
+    // (route, planner, hazards) on a plain 2D canvas instead of stopping here.
     console.warn("RaahVue: WebGL pipeline unavailable, using basic mode", e);
     const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
     canvas.replaceWith(fresh);
@@ -95,8 +98,17 @@ export async function boot(): Promise<void> {
 
   const demo = new DemoRenderer();
   const camera = new CameraSession(vid);
+  camera.onInterrupted = () => {
+    if (source?.kind !== "camera") return;
+    goHome();
+    landErr.textContent = "Camera access was interrupted. Allow camera access and start again, or upload a photo or video.";
+  };
   const recorder = new CanvasRecorder();
   const dashcam = new DashcamRecorder();
+  dashcam.onError = () => {
+    resetRecordingUi();
+    toast(t("dashcamFail"));
+  };
   const copilot = new CopilotEngine();
   const voice = new VoiceCopilot();
   const speed = new SpeedSensor();
@@ -107,6 +119,7 @@ export async function boot(): Promise<void> {
     isDemo: () => source?.kind === "demo",
     openInfo: () => openAbout(landing.classList.contains("hidden") === false),
     enterCockpitHome: () => {
+      dismissSheets();
       if (!source) {
         app.classList.add("hidden");
         landing.classList.remove("hidden");
@@ -117,16 +130,18 @@ export async function boot(): Promise<void> {
         suite.onCockpitEnter();
       }
     },
+    closeSheets: () => dismissSheets(),
   });
 
   let source: FrameSource | null = null;
-  let preset: PresetId = "auto";
-  let params: TuneParams = autoTarget(0.4, 0.4, 0.1, 1);
-  let compare = false;
+  let preset: PresetId = "dense";
+  let params: TuneParams = cloneParams(PRESETS.dense);
+  let compare = true;
   let split = 0.5;
   let hazards = false;
-  let lanes = false;
   let hud = false;
+  let strength = DEFAULT_STRENGTH;
+  let holdOriginal = false;
   let session = 0;
   let gpsRequested = false;
   let routeOn = false;
@@ -143,10 +158,12 @@ export async function boot(): Promise<void> {
   let draggingWipe = false;
   let tracks: Track[] = [];
   let visibility: VisibilityReading = {
-    condition: "LIGHT FOG",
-    visibilityLabel: "Waiting",
-    haze: 0.4,
+    condition: "DENSE FOG",
+    visibilityLabel: "Haze: Heavy · est. from camera contrast",
+    haze: 0.7,
     luma: 0.4,
+    hazeClass: "Heavy",
+    meteoVisibilityM: null,
   };
   let prevCondition = visibility.condition;
   let lastIntel = 0;
@@ -157,19 +174,29 @@ export async function boot(): Promise<void> {
   restore();
   buildPresets();
   buildSliders();
-  buildDemoCards($("demoGrid"), "");
-  buildDemoCards($("demoGridApp"), "app-");
+  const preview = document.getElementById("fogPhotoPreview") as HTMLImageElement | null;
+  if (preview) preview.src = FOG_PHOTO_URL;
   mountEyesGuides();
   applyI18n();
-  mountSafetyGate();
+  mountSafetyGate(() => syncChromeHeight());
   suite.boot();
   window.addEventListener("resize", syncChromeHeight);
+  const chromeEl = document.getElementById("chrome");
+  const tabsEl = document.getElementById("pillTabs");
+  if ("ResizeObserver" in window) {
+    const chromeObserver = new ResizeObserver(() => syncChromeHeight());
+    if (chromeEl) chromeObserver.observe(chromeEl);
+    if (tabsEl) chromeObserver.observe(tabsEl);
+  }
   syncChromeHeight();
   syncUi();
 
   $("btnCamera").addEventListener("click", () => void startCamera());
   $("btnFile").addEventListener("click", () => fileIn.click());
   $("btnFileApp").addEventListener("click", () => fileIn.click());
+  $("btnFogPhoto").addEventListener("click", () => void startFogPhoto());
+  $("fogPhotoCard").addEventListener("click", () => void startFogPhoto());
+  $("btnFogPhotoApp").addEventListener("click", () => void startFogPhoto());
   $("btnAboutLand").addEventListener("click", () => openAbout(true));
   fileIn.addEventListener("change", () => void onFile());
   $("btnHome").addEventListener("click", goHome);
@@ -194,7 +221,10 @@ export async function boot(): Promise<void> {
   };
   const toggleHazards = () => {
     hazards = !hazards;
-    if (hazards) copilot.startMl();
+    if (hazards) {
+      copilot.startMl();
+      copilot.retryMlIfOffline();
+    }
     copilot.reset();
     tracks = [];
     copilot.hazardsOn = hazards;
@@ -206,6 +236,13 @@ export async function boot(): Promise<void> {
     if (source?.kind === "demo") {
       voice.setSuppressed(true);
       toast("Voice alerts off in simulation");
+      syncUi();
+      bumpIdle();
+      return;
+    }
+    if (!voiceSupported()) {
+      voice.setEnabled(false);
+      toast("Voice alerts are not available in this browser.");
       syncUi();
       bumpIdle();
       return;
@@ -224,18 +261,40 @@ export async function boot(): Promise<void> {
   };
   $("btnCompare").addEventListener("click", toggleCompare);
   $("btnCompareDesk").addEventListener("click", toggleCompare);
+  const bindHold = (btn: HTMLElement) => {
+    const start = (e: Event) => {
+      e.preventDefault();
+      holdOriginal = true;
+      syncUi();
+      bumpIdle();
+    };
+    const end = () => {
+      holdOriginal = false;
+      syncUi();
+    };
+    btn.addEventListener("pointerdown", start);
+    btn.addEventListener("pointerup", end);
+    btn.addEventListener("pointerleave", end);
+    btn.addEventListener("pointercancel", end);
+  };
+  bindHold($("btnHold"));
+  bindHold($("btnHoldDesk"));
+  const bindStrength = (inp: HTMLInputElement) => {
+    inp.addEventListener("input", () => {
+      strength = clamp(parseFloat(inp.value) / 100, 0, 1);
+      persist();
+      syncUi();
+      bumpIdle();
+    });
+  };
+  bindStrength($<HTMLInputElement>("strength"));
+  bindStrength($<HTMLInputElement>("strengthDesk"));
   $("btnHazard").addEventListener("click", toggleHazards);
   $("btnHazardDesk").addEventListener("click", toggleHazards);
   $("btnVoice").addEventListener("click", toggleVoice);
   $("btnVoiceDesk").addEventListener("click", toggleVoice);
   $("btnHud").addEventListener("click", toggleHud);
   $("btnHudDesk").addEventListener("click", toggleHud);
-  $("btnLanes").addEventListener("click", () => {
-    lanes = !lanes;
-    persist();
-    syncUi();
-    bumpIdle();
-  });
   $("btnRoute").addEventListener("click", () => toggleRoute());
   $("btnRouteDesk").addEventListener("click", () => toggleRoute());
   $("routePill").addEventListener("click", () => {
@@ -323,11 +382,14 @@ export async function boot(): Promise<void> {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && source) {
       void acquireWake();
-      if (source.element === vid) void vid.play().catch(() => undefined);
+      if (source.element instanceof HTMLVideoElement) void source.element.play().catch(() => undefined);
     }
   });
 
   window.addEventListener("pagehide", goHome);
+  window.addEventListener("online", () => {
+    if (hazards && copilot.aiStatus === "offline") copilot.startMl();
+  });
   requestAnimationFrame(loop);
   exposeTestApi();
 
@@ -346,7 +408,7 @@ export async function boot(): Promise<void> {
     }
     let ok = false;
     try {
-      ok = pipeline.render(source.element, params, compare, imageSplit(), preset === "off");
+      ok = pipeline.render(source.element, params, compare && !holdOriginal, imageSplit(), preset === "off" || holdOriginal, strength);
     } catch (err) {
       console.error(err);
     }
@@ -355,7 +417,7 @@ export async function boot(): Promise<void> {
       $("alertBanner").classList.add("hidden");
       $("condLabel").textContent = "Waiting for video";
       $("visLabel").textContent = "";
-      drawOverlay(ar, canvas, [], { hazards: false, lanes: false, hud, demo: source.kind === "demo" });
+      drawOverlay(ar, canvas, [], { hazards: false, hud, demo: source.kind === "demo" });
       return;
     }
     fpsCount++;
@@ -372,13 +434,13 @@ export async function boot(): Promise<void> {
     if (now - lastIntel > 90) {
       lastIntel = now;
       const wet = source.kind === "demo" ? demo.wetHint() : false;
-      const reading = copilot.analyze(source.element, pipeline.getStats(), wet, now);
+      const reading = copilot.analyze(canvas, pipeline.getStats(), wet, now, suite.currentVisibilityM?.() ?? null);
       tracks = reading.tracks;
       visibility = reading.visibility;
       updateTelemetry();
       maybeSpeak();
     }
-    drawOverlay(ar, canvas, tracks, { hazards, lanes, hud, demo: source.kind === "demo" });
+    drawOverlay(ar, canvas, tracks, { hazards, hud, demo: source.kind === "demo" });
 
     if (now - fpsT >= 500) {
       lastFps = Math.round((fpsCount * 1000) / (now - fpsT));
@@ -406,7 +468,7 @@ export async function boot(): Promise<void> {
     } catch (e) {
       if (session !== id) return;
       goHome();
-      landErr.textContent = t("cameraFail", { err: e instanceof Error ? e.message : String(e) });
+      landErr.textContent = t("cameraFail", { err: formatCameraError(e) });
     }
   }
 
@@ -423,15 +485,12 @@ export async function boot(): Promise<void> {
     enterApp();
   }
 
-  async function onFile(): Promise<void> {
-    const f = fileIn.files?.[0];
-    fileIn.value = "";
-    if (!f) return;
+  async function startFogPhoto(): Promise<void> {
     landErr.textContent = "";
     stopSource();
     const id = session;
     try {
-      const media = await loadMediaFile(f, vid);
+      const media = await loadFoggyRoadPhoto();
       if (id !== session) return media.stop();
       source = media;
       pipeline.resetTemporal();
@@ -443,13 +502,42 @@ export async function boot(): Promise<void> {
     }
   }
 
+  async function onFile(): Promise<void> {
+    const f = fileIn.files?.[0];
+    fileIn.value = "";
+    if (!f) return;
+    landErr.textContent = "";
+    const id = session;
+    try {
+      classifyMediaFile(f);
+      const media = await loadMediaFile(f, vid);
+      if (id !== session) {
+        media.stop();
+        return;
+      }
+      stopSource();
+      source = media;
+      pipeline.resetTemporal();
+      enterApp();
+    } catch (e) {
+      if (session !== id) return;
+      const message = e instanceof Error ? e.message : String(e);
+      if (source) toast(message);
+      else landErr.textContent = message;
+    }
+  }
+
   function enterApp(): void {
     landing.classList.add("hidden");
     app.classList.remove("hidden");
-    if (hazards) copilot.startMl();
+    if (hazards) {
+      copilot.startMl();
+      if (copilot.aiStatus === "offline") copilot.retryMlIfOffline();
+    }
     copilot.hazardsOn = hazards;
     updateCamTools();
     closeSheets();
+    compare = true;
     suite.onCockpitEnter();
     syncSimBanner();
     syncUi();
@@ -517,8 +605,9 @@ export async function boot(): Promise<void> {
     voice.cancel();
     lastIntel = -Infinity;
     $("alertBanner").classList.add("hidden");
-    if (recorder.active) void recorder.stop().catch(() => undefined);
-    if (dashcam.active) void dashcam.stop().catch(() => undefined);
+    recorder.abort();
+    dashcam.abort();
+    resetRecordingUi();
     source?.stop();
     source = null;
     camera.stop();
@@ -529,6 +618,17 @@ export async function boot(): Promise<void> {
     syncSimBanner();
   }
 
+  function resetRecordingUi(): void {
+    $("btnDash").classList.remove("on");
+    $("btnDashDesk").classList.remove("on");
+    $("btnDash").textContent = t("dashcam");
+    $("btnDashDesk").textContent = t("dashcam");
+    $("btnRec").classList.remove("on");
+    $("btnRec").textContent = t("record");
+    $("recPill").classList.add("hidden");
+    $("recTime").textContent = "0:00";
+  }
+
   function setPreset(id: PresetId): void {
     preset = id;
     if (id === "auto") {
@@ -536,7 +636,7 @@ export async function boot(): Promise<void> {
       params = autoTarget(st.haze, st.luma, st.highlight, params.scale);
     } else if (id !== "custom") {
       const scale = params.scale;
-      params = applyTune({ ...cloneParams(PRESETS[id]), scale });
+      params = { ...cloneParams(PRESETS[id]), scale };
     }
     persist();
     syncUi();
@@ -585,7 +685,7 @@ export async function boot(): Promise<void> {
         inp.dataset.tune = d.k;
         inp.addEventListener("input", () => {
           params[d.k] = parseFloat(inp.value);
-          params = applyTune(params);
+          params = syncSliderTune(params, d.k);
           preset = "custom";
           persist();
           syncUi();
@@ -594,27 +694,6 @@ export async function boot(): Promise<void> {
         host.appendChild(lab);
       });
     }
-  }
-
-  function buildDemoCards(host: HTMLElement, prefix: string): void {
-    host.innerHTML = "";
-    DEMO_SCENES.forEach((scene) => {
-      const btn = document.createElement("button");
-      btn.className = "demo-card";
-      btn.dataset.testid = prefix + "demo-" + scene.id;
-      const c = document.createElement("canvas");
-      c.width = 480;
-      c.height = 220;
-      demo.drawStill(scene.id, c);
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      const titleKey = scene.id === "night" ? "demoNight" : scene.id === "mountain" ? "demoMountain" : scene.id === "rain" ? "demoRain" : "demoHighway";
-      const blurbKey = titleKey + "Blurb";
-      meta.innerHTML = `<b>${t(titleKey)}</b><span>${t(blurbKey)}</span>`;
-      btn.append(c, meta);
-      btn.addEventListener("click", () => void startDemo(scene.id));
-      host.appendChild(btn);
-    });
   }
 
   function syncUi(): void {
@@ -645,7 +724,8 @@ export async function boot(): Promise<void> {
     $("btnHud").textContent = t("hud");
     $("btnHudDesk").textContent = t("hud");
     $("btnCompare").textContent = t("compare");
-    $("compareUi").querySelector<HTMLElement>(".enh")!.textContent = preset === "off" ? "RAW" : preset === "focus" ? "FOCUS" : "FILTER";
+    $("compareUi").querySelector<HTMLElement>(".enh")!.textContent = preset === "off" || holdOriginal ? "ORIGINAL" : "DEHAZED";
+    $("compareUi").querySelector<HTMLElement>(".raw")!.textContent = "ORIGINAL";
     $("btnCompareDesk").textContent = t("compare");
     $("btnMore").textContent = t("more");
     $("btnDash").textContent = dashcam.active ? t("stopDashcam") : t("dashcam");
@@ -653,10 +733,20 @@ export async function boot(): Promise<void> {
     $("btnRec").textContent = recorder.active ? t("stop") : t("record");
     $("btnHud").classList.toggle("on", hud);
     $("btnHudDesk").classList.toggle("on", hud);
-    $("btnLanes").classList.toggle("on", lanes);
     $("btnRoute").classList.toggle("on", routeOn || source?.kind === "demo");
     $("btnRouteDesk").classList.toggle("on", routeOn || source?.kind === "demo");
-    $("compareUi").classList.toggle("hidden", !compare);
+    $("compareUi").classList.toggle("hidden", !compare || holdOriginal);
+    const pct = Math.round(strength * 100);
+    const strengthInp = document.getElementById("strength") as HTMLInputElement | null;
+    const strengthDesk = document.getElementById("strengthDesk") as HTMLInputElement | null;
+    if (strengthInp) strengthInp.value = String(pct);
+    if (strengthDesk) strengthDesk.value = String(pct);
+    const strengthVal = document.getElementById("strengthVal");
+    const strengthDeskVal = document.getElementById("strengthDeskVal");
+    if (strengthVal) strengthVal.textContent = `${pct}%`;
+    if (strengthDeskVal) strengthDeskVal.textContent = `${pct}%`;
+    $("btnHold")?.classList.toggle("on", holdOriginal);
+    $("btnHoldDesk")?.classList.toggle("on", holdOriginal);
     app.classList.toggle("hud", hud);
     app.classList.toggle("route-on", source?.kind === "demo" || routeOn);
     syncSimBanner();
@@ -739,14 +829,21 @@ export async function boot(): Promise<void> {
           : copilot.aiStatus === "offline"
             ? "Object model offline — light patterns only"
             : "Light patterns only — no object model";
-    $("visLabel").textContent = hazards ? modelText : visibility.visibilityLabel;
+    const statusLabel = sourceStatusLabel();
+    $("visLabel").textContent = hazards ? modelText : statusLabel;
     const spd = speed.speedKmh;
     $("speedNow").textContent = spd == null ? (sim ? "~sim --" : "GPS") : sim ? `~sim ${spd}` : String(spd);
     $("speedPill").querySelector<HTMLElement>(".unit")!.hidden = spd == null;
     $("railCond").textContent = mode;
-    $("railVis").textContent = visibility.visibilityLabel;
+    $("railVis").textContent = statusLabel;
     $("railSpeed").textContent = sim ? `~sim ${spd == null ? "--" : spd} km/h (SIMULATED)` : `${spd == null ? "--" : spd} km/h`;
-    $("railSafe").textContent = sim ? "SIMULATED — speed and route are not real" : "Camera estimates only";
+    $("railSafe").textContent = sim
+      ? "SIMULATED — speed and route are not real"
+      : source?.kind === "image"
+        ? "Photo estimates only"
+        : source?.kind === "video"
+          ? "Video estimates only"
+          : "Camera estimates only";
     const log = $("hazardLog");
     const rows = hazards
       ? tracks.map((tr) => (sim ? "SIM · " : "") + displayHazard(tr.alert || tr.label)).filter(Boolean)
@@ -853,10 +950,7 @@ export async function boot(): Promise<void> {
     if (pointers.size < 2) pinch0 = 0;
     if (start && pointers.size === 0) {
       const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-      if (moved < 10 && !draggingWipe) {
-        app.classList.toggle("idle");
-        if (!app.classList.contains("idle")) bumpIdle();
-      }
+      if (moved < 10 && !draggingWipe) bumpIdle();
     }
   }
 
@@ -900,6 +994,8 @@ export async function boot(): Promise<void> {
 
   async function switchCam(): Promise<void> {
     const id = session;
+    const prevDeviceId = camera.deviceId;
+    const prevFacing = camera.facing;
     try {
       await camera.cycleCamera();
       if (session !== id) return;
@@ -910,8 +1006,18 @@ export async function boot(): Promise<void> {
       updateCamTools();
     } catch (e) {
       if (session !== id) return;
-      goHome();
-      landErr.textContent = e instanceof Error ? e.message : String(e);
+      toast(formatCameraError(e));
+      try {
+        await camera.start(prevDeviceId ? { deviceId: prevDeviceId } : { facing: prevFacing });
+        if (session !== id) return;
+        source = camera.asSource();
+        pipeline.resetTemporal();
+        updateCamTools();
+      } catch (restoreError) {
+        if (session !== id) return;
+        goHome();
+        landErr.textContent = formatCameraError(restoreError);
+      }
     }
   }
 
@@ -940,6 +1046,14 @@ export async function boot(): Promise<void> {
   async function toggleRec(): Promise<void> {
     try {
       if (!recorder.active) {
+        if (dashcam.active) {
+          try {
+            await dashcam.stop();
+          } catch {
+            dashcam.abort();
+          }
+          resetRecordingUi();
+        }
         recorder.start(canvas);
         $("btnRec").classList.add("on");
         $("btnRec").textContent = t("stop");
@@ -949,12 +1063,12 @@ export async function boot(): Promise<void> {
         const blob = await recorder.stop();
         const ext = blob.type.includes("mp4") ? "mp4" : "webm";
         downloadBlob(blob, `raahvue-${Date.now()}.${ext}`);
-        $("btnRec").classList.remove("on");
-        $("btnRec").textContent = t("record");
-        $("recPill").classList.add("hidden");
+        resetRecordingUi();
         toast(t("savedRec"));
       }
     } catch (e) {
+      recorder.abort();
+      resetRecordingUi();
       toast(e instanceof Error ? e.message : String(e));
     }
     bumpIdle();
@@ -967,6 +1081,16 @@ export async function boot(): Promise<void> {
     }
     try {
       if (!dashcam.active) {
+        if (recorder.active) {
+          try {
+            const blob = await recorder.stop();
+            const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+            downloadBlob(blob, `raahvue-${Date.now()}.${ext}`);
+          } catch {
+            recorder.abort();
+          }
+          resetRecordingUi();
+        }
         dashcam.start(canvas, () => ({
           speedKmh: speed.speedKmh,
           visibility: visibility.visibilityLabel,
@@ -980,19 +1104,12 @@ export async function boot(): Promise<void> {
         toast(t("dashcamOn"));
       } else {
         await dashcam.stop();
-        $("btnDash").classList.remove("on");
-        $("btnDashDesk").classList.remove("on");
-        $("btnDash").textContent = t("dashcam");
-        $("btnDashDesk").textContent = t("dashcam");
-        $("recPill").classList.add("hidden");
+        resetRecordingUi();
         toast(t("dashcamSaved"));
       }
     } catch (e) {
-      $("btnDash").classList.remove("on");
-      $("btnDashDesk").classList.remove("on");
-      $("btnDash").textContent = t("dashcam");
-      $("btnDashDesk").textContent = t("dashcam");
-      $("recPill").classList.add("hidden");
+      dashcam.abort();
+      resetRecordingUi();
       toast(e instanceof Error ? e.message : t("dashcamFail"));
     }
     bumpIdle();
@@ -1002,6 +1119,15 @@ export async function boot(): Promise<void> {
     const started = dashcam.active ? dashcam.startedAt : recorder.startedAt;
     const s = Math.floor((performance.now() - started) / 1000);
     $("recTime").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+
+  function sourceStatusLabel(): string {
+    const label = visibility.visibilityLabel;
+    if (label === "Waiting") return label;
+    if (source?.kind === "image") return label === "Camera" ? "Photo" : `Photo · ${label}`;
+    if (source?.kind === "video") return label === "Camera" ? "Video" : `Video · ${label}`;
+    if (source?.kind === "demo") return label === "Camera" ? "Demo" : label;
+    return label;
   }
 
   function presetLabel(id: PresetId): string {
@@ -1032,6 +1158,7 @@ export async function boot(): Promise<void> {
   function openSheet(id: (typeof SHEETS)[number]): void {
     SHEETS.forEach((s) => $(s).classList.toggle("open", s === id));
     $("sheetBackdrop").classList.remove("hidden");
+    app.classList.add("sheet-open");
     bumpIdle();
     if (id === "tune") {
       drawHist();
@@ -1039,11 +1166,16 @@ export async function boot(): Promise<void> {
     }
   }
 
-  function closeSheets(): void {
+  function dismissSheets(): void {
     SHEETS.forEach((s) => $(s).classList.remove("open"));
     $("sheetBackdrop").classList.add("hidden");
     app.classList.remove("sheet-open");
     document.body.classList.remove("info-only");
+  }
+
+  function closeSheets(): void {
+    const restoreHome = !source && document.body.classList.contains("info-only");
+    dismissSheets();
     if (!source && suite.view === "cockpit") {
       app.classList.add("hidden");
       landing.classList.remove("hidden");
@@ -1051,6 +1183,9 @@ export async function boot(): Promise<void> {
     } else if (!source && suite.view !== "cockpit") {
       app.classList.add("hidden");
       suite.setView(suite.view);
+    } else if (restoreHome && !source) {
+      app.classList.add("hidden");
+      landing.classList.remove("hidden");
     }
   }
 
@@ -1058,6 +1193,10 @@ export async function boot(): Promise<void> {
     const chrome = document.getElementById("chrome");
     if (!chrome || chrome.offsetHeight < 8) return;
     document.documentElement.style.setProperty("--chrome-h", `${chrome.offsetHeight}px`);
+    const tabs = document.getElementById("pillTabs");
+    if (tabs && tabs.offsetHeight >= 8) {
+      document.documentElement.style.setProperty("--tabs-h", `${tabs.offsetHeight}px`);
+    }
   }
 
   function bumpIdle(): void {
@@ -1073,7 +1212,7 @@ export async function boot(): Promise<void> {
     try {
       localStorage.setItem(
         STORE_KEY,
-        JSON.stringify({ preset, p: params, split, compare, hazards, lanes, hud }),
+        JSON.stringify({ preset, p: params, split, compare, hazards, hud, strength }),
       );
     } catch {
       /* ignore */
@@ -1085,15 +1224,15 @@ export async function boot(): Promise<void> {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null") as Saved | null;
       if (!saved) return;
       if (saved.preset && (saved.preset === "custom" || PRESET_META.some(m => m.id === saved.preset))) preset = saved.preset;
-      if (saved.p) params = applyTune({ ...params, ...saved.p });
+      if (saved.p) params = applyTune({ ...params, ...saved.p }, saved.preset === "custom" || saved.preset === "auto");
       if (pipeline instanceof BasicPipeline && preset === "lane") preset = "auto";
       if (typeof saved.split === "number") split = clamp(saved.split, 0.04, 0.96);
       if (typeof saved.compare === "boolean") compare = saved.compare;
       if (typeof saved.hazards === "boolean") hazards = saved.hazards;
-      if (typeof saved.lanes === "boolean") lanes = saved.lanes;
       if (typeof saved.hud === "boolean") hud = saved.hud;
+      if (typeof saved.strength === "number") strength = clamp(saved.strength, 0, 1);
       if (preset !== "auto" && preset !== "custom") {
-        params = applyTune({ ...cloneParams(PRESETS[preset]), scale: params.scale });
+        params = { ...cloneParams(PRESETS[preset]), scale: params.scale };
       }
     } catch {
       /* ignore */
@@ -1150,15 +1289,20 @@ export async function boot(): Promise<void> {
         hud = on;
         syncUi();
       },
-      setLanes: (on: boolean) => {
-        lanes = on;
+      setStrength: (v: number) => {
+        strength = clamp(v, 0, 1);
         syncUi();
       },
+      setHoldOriginal: (on: boolean) => {
+        holdOriginal = on;
+        syncUi();
+      },
+      startFogPhoto,
       setRoute: (on: boolean) => {
         if (source?.kind === "demo") return;
         if (routeOn !== on) toggleRoute();
       },
-      setView: (view: "cockpit" | "route" | "planner" | "reports") => suite.setView(view),
+      setView: (view: "cockpit" | "route" | "planner") => suite.setView(view),
       forecastRoute: () => suite.setView("route"),
       toggleDashcam: () => toggleDashcam(),
       openTune: () => openSheet("tune"),
@@ -1168,8 +1312,9 @@ export async function boot(): Promise<void> {
         compare,
         split,
         hazards,
-        lanes,
         hud,
+        strength,
+        holdOriginal,
         voice: voice.enabled,
         params: { ...params },
         source: source?.kind ?? null,
