@@ -144,6 +144,7 @@
       <div class="rec-pill hidden" id="recPill">REC <span id="recTime">0:00</span></div>
       <button class="views-chip" id="btnViews" data-testid="views-chip" type="button" data-i18n="views">Views</button>
 
+      <div class="cockpit-controls" id="cockpitControls" data-testid="cockpit-controls">
       <div class="cam-tools hidden" id="camTools">
         <button class="chip" id="btnSwitch" data-i18n="lens" data-i18n-title="lens" title="Switch camera">Lens</button>
         <button class="chip" id="btnTorch" data-i18n="torch" title="Torch" hidden>Torch</button>
@@ -163,7 +164,7 @@
 
       <nav class="dock" id="dock" data-testid="dock">
         <button class="dock-btn mode" id="btnMode" data-testid="mode">Dense Fog</button>
-        <button class="dock-btn on" id="btnHazard" data-testid="hazard" data-i18n="hazard">Hazard</button>
+        <button class="dock-btn" id="btnHazard" data-testid="hazard" data-i18n="hazard">Hazard</button>
         <button class="dock-btn" id="btnVoice" data-testid="voice" data-i18n="voice">Voice</button>
         <button class="dock-btn" id="btnHud" data-testid="hud-mirror" data-i18n="hud">HUD</button>
         <button class="dock-btn on" id="btnCompare" data-testid="compare" data-i18n="compare">Compare</button>
@@ -171,6 +172,7 @@
         <button class="dock-btn accent" id="btnDash" data-testid="dashcam" data-i18n="dashcam">REC</button>
         <button class="dock-btn" id="btnMore" data-testid="more" data-i18n="more">More</button>
       </nav>
+      </div>
 
       <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
 
@@ -243,7 +245,7 @@
         <section class="rail-card">
           <h2 data-i18n="cockpitTitle">Cockpit</h2>
           <div class="more-grid">
-            <button class="sheet-btn on" id="btnHazardDesk" data-testid="hazard-desk" data-i18n="hazard">Hazard</button>
+            <button class="sheet-btn" id="btnHazardDesk" data-testid="hazard-desk" data-i18n="hazard">Hazard</button>
             <button class="sheet-btn" id="btnVoiceDesk" data-testid="voice-desk" data-i18n="voice">Voice</button>
             <button class="sheet-btn" id="btnHudDesk" data-testid="hud-desk" data-i18n="hud">HUD</button>
             <button class="sheet-btn on" id="btnCompareDesk" data-testid="compare-desk" data-i18n="compare">Compare</button>

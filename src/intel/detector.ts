@@ -1,4 +1,5 @@
 import type { Detection, HazardKind } from "./types";
+import { skipHeavyObjectModel } from "./device";
 
 const KEEP: Record<string, { kind: HazardKind; label: string }> = {
   person: { kind: "person", label: "PEDESTRIAN" },
@@ -36,12 +37,16 @@ export class MlDetector {
 
   start(): void {
     if (this.worker) return;
+    if (skipHeavyObjectModel()) {
+      this.status = "cv";
+      return;
+    }
     if (!navigator.onLine) return this.stop(true);
     try {
       this.status = "loading";
       const worker = new Worker(new URL("./detect.worker.ts", import.meta.url), { type: "module" });
       this.worker = worker;
-      this.timer = window.setTimeout(() => this.stop(true), 15000);
+      this.timer = window.setTimeout(() => this.stop(true), 9000);
       worker.onerror = (e) => {
         e.preventDefault();
         if (this.worker === worker) this.stop(true);

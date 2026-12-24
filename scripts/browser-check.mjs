@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 const server=await preview();
 const browser=await pw.launch({args:["--enable-unsafe-swiftshader"]});
 try {
-for(const [width,height] of [[390,844],[844,390],[1280,800],[375,812]]){
+for(const [width,height] of [[390,844],[390,664],[844,390],[1280,800],[375,812]]){
 const ctx=await browser.newContext({viewport:{width,height},hasTouch:width<900});
 const page=await ctx.newPage();
 const errors=[];
