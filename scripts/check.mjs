@@ -220,3 +220,49 @@ assert.equal(loadReports().length, 0);
 }
 
 console.log("Arc-length, same-origin, cache, planner horizon, network errors and stale route cache checks passed");
+
+const { formatCameraError } = await import("../src/sources/camera.ts");
+assert.match(formatCameraError(new DOMException("denied", "NotAllowedError")), /Allow camera access/);
+assert.match(formatCameraError(new DOMException("denied", "PermissionDeniedError")), /upload a photo or video/);
+assert.match(formatCameraError(new DOMException("missing", "NotFoundError")), /No camera was found/);
+assert.match(formatCameraError(new DOMException("missing", "DevicesNotFoundError")), /upload a photo or video/);
+assert.match(formatCameraError(new DOMException("busy", "NotReadableError")), /Close another app/);
+assert.match(formatCameraError(new DOMException("busy", "TrackStartError")), /using the camera/);
+assert.match(formatCameraError(new DOMException("bad", "OverconstrainedError")), /requested settings/);
+assert.match(formatCameraError(new DOMException("insecure", "SecurityError")), /HTTPS/);
+
+const { classifyMediaFile, isVideoFile } = await import("../src/sources/media.ts");
+assert.equal(isVideoFile({ name: "clip.mp4", type: "" }), true);
+assert.equal(isVideoFile({ name: "clip.MOV", type: "" }), true);
+assert.equal(isVideoFile({ name: "clip.webm", type: "" }), true);
+assert.equal(isVideoFile({ name: "clip.m4v", type: "" }), true);
+assert.equal(isVideoFile({ name: "clip.ogg", type: "" }), true);
+assert.equal(isVideoFile({ name: "clip.ogv", type: "" }), true);
+assert.equal(isVideoFile({ name: "clip.mkv", type: "" }), true);
+assert.equal(isVideoFile({ name: "shot.jpg", type: "" }), false);
+assert.equal(classifyMediaFile({ name: "road.mp4", type: "", size: 12 }), "video");
+assert.equal(classifyMediaFile({ name: "road.jpg", type: "image/jpeg", size: 12 }), "image");
+assert.throws(() => classifyMediaFile({ name: "empty.mp4", type: "video/mp4", size: 0 }), /empty/);
+assert.throws(() => classifyMediaFile({ name: "notes.pdf", type: "application/pdf", size: 20 }), /photo or video/);
+assert.throws(() => classifyMediaFile({ name: "notes.txt", type: "text/plain", size: 20 }), /photo or video/);
+
+const { phraseFor, voiceSupported } = await import("../src/intel/voice.ts");
+assert.equal(phraseFor({ condition: "", prevCondition: "", alerts: ["POSSIBLE PEDESTRIAN LEFT"] }), "Possible pedestrian on left.");
+assert.equal(phraseFor({ condition: "", prevCondition: "", alerts: ["POSSIBLE PEDESTRIAN RIGHT"] }), "Possible pedestrian on right.");
+assert.equal(phraseFor({ condition: "", prevCondition: "", alerts: ["POSSIBLE PEDESTRIAN AHEAD"] }), "Possible pedestrian ahead.");
+assert.equal(phraseFor({ condition: "", prevCondition: "", alerts: ["POSSIBLE FIGURE PATTERN RIGHT"] }), "Possible figure on right.");
+assert.equal(phraseFor({ condition: "", prevCondition: "", alerts: ["POSSIBLE FIGURE PATTERN LEFT"] }), "Possible figure on left.");
+assert.equal(phraseFor({ condition: "", prevCondition: "", alerts: ["POSSIBLE ANIMAL LEFT"] }), "Possible animal on left.");
+assert.equal(phraseFor({ condition: "", prevCondition: "", alerts: ["POSSIBLE ANIMAL RIGHT"] }), "Possible animal on right.");
+assert.equal(voiceSupported(), false);
+
+const { dashcamHudBox, fitHudLine } = await import("../src/suite/dashcam.ts");
+const portraitHud = dashcamHudBox(390, 844);
+assert.ok(portraitHud.x >= 0);
+assert.ok(portraitHud.x + portraitHud.w <= 390);
+assert.ok(portraitHud.y >= 0);
+assert.ok(portraitHud.y + portraitHud.h <= 844);
+assert.ok(portraitHud.w < 390);
+const fitted = fitHudLine("12/23/2026, 5:00:00 AM   42 km/h   Image Waiting for a very long status line", portraitHud.w - 24, (value) => value.length * 7);
+assert.ok(fitted.length * 7 <= portraitHud.w - 24 || fitted.endsWith("…"));
+console.log("Camera, media, voice, and dashcam HUD checks passed");

@@ -26,6 +26,10 @@ export class CopilotEngine {
     this.ml.start();
   }
 
+  retryMlIfOffline(): void {
+    if (this.ml.status === "offline") this.ml.start();
+  }
+
   get aiStatus(): AiStatus {
     return this.ml.status;
   }

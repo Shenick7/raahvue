@@ -54,10 +54,6 @@ export function addReport(input: {
   return next;
 }
 
-export function minutesLeft(report: FogReport, now = Date.now()): number {
-  return Math.max(0, Math.ceil((report.expiresAt - now) / 60000));
-}
-
 export function expiryClock(report: FogReport, now = Date.now()): string {
   const total = Math.max(0, Math.ceil((report.expiresAt - now) / 1000));
   const minutes = Math.floor(total / 60);
