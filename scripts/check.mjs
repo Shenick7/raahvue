@@ -70,6 +70,11 @@ const {autoTarget} = await import("../src/presets.ts");
 {
   const darkHist = new Uint32Array(64); darkHist[8] = 500; darkHist[12] = 500;
   assert.ok(contrastWindow(darkHist)[1] > 1.8, "dark narrow histogram stretches");
+  const fogRoad = new Uint32Array(64);
+  fogRoad[5] = 180;
+  fogRoad[52] = 420;
+  fogRoad[54] = 400;
+  assert.ok(contrastWindow(fogRoad)[1] > 1.15, "fog over dark asphalt still stretches");
   const nf = autoTarget(0.65, 0.16, 0.05, 1);
   assert.ok(nf.dehaze > 0.7 && nf.omega > 0.7 && nf.shadow < 0.35, "night-fog auto tune");
   const day = autoTarget(0.1, 0.55, 0.05, 1);

@@ -589,7 +589,7 @@ export async function boot(): Promise<void> {
       params = autoTarget(st.haze, st.luma, st.highlight, params.scale);
     } else if (id !== "custom") {
       const scale = params.scale;
-      params = applyTune({ ...cloneParams(PRESETS[id]), scale });
+      params = { ...cloneParams(PRESETS[id]), scale };
     }
     persist();
     syncUi();
@@ -803,14 +803,21 @@ export async function boot(): Promise<void> {
           : copilot.aiStatus === "offline"
             ? "Object model offline — light patterns only"
             : "Light patterns only — no object model";
-    $("visLabel").textContent = hazards ? modelText : visibility.visibilityLabel;
+    const statusLabel = sourceStatusLabel();
+    $("visLabel").textContent = hazards ? modelText : statusLabel;
     const spd = speed.speedKmh;
     $("speedNow").textContent = spd == null ? (sim ? "~sim --" : "GPS") : sim ? `~sim ${spd}` : String(spd);
     $("speedPill").querySelector<HTMLElement>(".unit")!.hidden = spd == null;
     $("railCond").textContent = mode;
-    $("railVis").textContent = visibility.visibilityLabel;
+    $("railVis").textContent = statusLabel;
     $("railSpeed").textContent = sim ? `~sim ${spd == null ? "--" : spd} km/h (SIMULATED)` : `${spd == null ? "--" : spd} km/h`;
-    $("railSafe").textContent = sim ? "SIMULATED — speed and route are not real" : "Camera estimates only";
+    $("railSafe").textContent = sim
+      ? "SIMULATED — speed and route are not real"
+      : source?.kind === "image"
+        ? "Photo estimates only"
+        : source?.kind === "video"
+          ? "Video estimates only"
+          : "Camera estimates only";
     const log = $("hazardLog");
     const rows = hazards
       ? tracks.map((tr) => (sim ? "SIM · " : "") + displayHazard(tr.alert || tr.label)).filter(Boolean)
@@ -1065,6 +1072,15 @@ export async function boot(): Promise<void> {
     $("recTime").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   }
 
+  function sourceStatusLabel(): string {
+    const label = visibility.visibilityLabel;
+    if (label === "Waiting") return label;
+    if (source?.kind === "image") return label === "Camera" ? "Photo" : `Photo · ${label}`;
+    if (source?.kind === "video") return label === "Camera" ? "Video" : `Video · ${label}`;
+    if (source?.kind === "demo") return label === "Camera" ? "Demo" : label;
+    return label;
+  }
+
   function presetLabel(id: PresetId): string {
     const keys: Record<string, string> = {
       focus: "raahFocus",
@@ -1146,7 +1162,7 @@ export async function boot(): Promise<void> {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "null") as Saved | null;
       if (!saved) return;
       if (saved.preset && (saved.preset === "custom" || PRESET_META.some(m => m.id === saved.preset))) preset = saved.preset;
-      if (saved.p) params = applyTune({ ...params, ...saved.p });
+      if (saved.p) params = applyTune({ ...params, ...saved.p }, saved.preset === "custom" || saved.preset === "auto");
       if (pipeline instanceof BasicPipeline && preset === "lane") preset = "auto";
       if (typeof saved.split === "number") split = clamp(saved.split, 0.04, 0.96);
       if (typeof saved.compare === "boolean") compare = saved.compare;
@@ -1154,7 +1170,7 @@ export async function boot(): Promise<void> {
       if (typeof saved.hud === "boolean") hud = saved.hud;
       if (typeof saved.strength === "number") strength = clamp(saved.strength, 0, 1);
       if (preset !== "auto" && preset !== "custom") {
-        params = applyTune({ ...cloneParams(PRESETS[preset]), scale: params.scale });
+        params = { ...cloneParams(PRESETS[preset]), scale: params.scale };
       }
     } catch {
       /* ignore */
