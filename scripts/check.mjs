@@ -93,9 +93,6 @@ hist[45] = 100;
 assert.equal(contrastWindow(hist)[1], 1);
 hist[49] = 100;
 assert.ok(contrastWindow(hist)[1] > 2);
-const {loadReports} = await import("../src/suite/reports.ts");
-assert.equal(loadReports().length, 0);
-
 {
   const clustered = [];
   for (let i = 0; i < 20; i++) clustered.push([78.7 + i * 0.0004, 12.79]);

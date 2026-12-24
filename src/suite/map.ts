@@ -2,14 +2,12 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { t } from "../i18n";
 import { fetchJson } from "./net";
-import type { FogReport } from "./reports";
 import type { RouteIntel, SegmentForecast } from "./routeIntel";
 import { formatVis } from "./planner";
 
 export interface MapLayers {
   rain: boolean;
   fog: boolean;
-  reports: boolean;
 }
 
 const TILE_HOSTS = [
@@ -27,13 +25,12 @@ export class WeatherMap {
   private routeLayer: L.LayerGroup | null = null;
   private rainLayer: L.TileLayer | null = null;
   private fogLayer: L.LayerGroup | null = null;
-  private reportLayer: L.LayerGroup | null = null;
   private markers = new Map<number, L.CircleMarker>();
   private fallback: HTMLElement | null = null;
   private host: HTMLElement;
   private tileErrors = 0;
   private tileHost = 0;
-  layers: MapLayers = { rain: true, fog: true, reports: true };
+  layers: MapLayers = { rain: true, fog: true };
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -64,7 +61,6 @@ export class WeatherMap {
       this.addBase(TILE_HOSTS[0]);
       this.routeLayer = L.layerGroup().addTo(this.map);
       this.fogLayer = L.layerGroup().addTo(this.map);
-      this.reportLayer = L.layerGroup().addTo(this.map);
       this.addFogLegend();
       if (this.layers.rain) this.layers.rain = await this.enableRain();
     } catch {
@@ -79,7 +75,6 @@ export class WeatherMap {
     this.routeLayer = null;
     this.rainLayer = null;
     this.fogLayer = null;
-    this.reportLayer = null;
     this.markers.clear();
   }
 
@@ -89,7 +84,6 @@ export class WeatherMap {
     if (this.layers.rain) this.layers.rain = await this.enableRain();
     else this.disableRain();
     this.fogLayer?.[this.layers.fog ? "addTo" : "removeFrom"](this.map);
-    this.reportLayer?.[this.layers.reports ? "addTo" : "removeFrom"](this.map);
     return this.layers;
   }
 
@@ -154,26 +148,6 @@ export class WeatherMap {
     if (!marker || !this.map) return;
     this.map.setView(marker.getLatLng(), Math.max(this.map.getZoom(), 10));
     marker.openPopup();
-  }
-
-  drawReports(reports: FogReport[]): void {
-    if (!this.map || !this.reportLayer) return;
-    this.reportLayer.clearLayers();
-    reports.forEach((r) => {
-      if (r.lat == null || r.lon == null) return;
-      const marker = L.circleMarker([r.lat, r.lon], {
-        radius: 8,
-        color: "#f59e0b",
-        fillColor: "#f59e0b",
-        fillOpacity: 0.9,
-        weight: 2,
-      });
-      const sev = r.severity === "haze" ? t("lightHaze") : r.severity === "zero" ? t("zeroVis") : r.severity === "rain" ? t("heavyRain") : t("denseFog");
-      marker.bindPopup(
-        `<b>${escapeHtml(r.place)}</b><br>${escapeHtml(sev)}${r.sample ? " · " + t("sample") : ""}<br>Personal note — saved on this device only`,
-      );
-      marker.addTo(this.reportLayer!);
-    });
   }
 
   refreshText(): void {
@@ -307,6 +281,3 @@ function popupHtml(seg: SegmentForecast, fallback = false): string {
   return `<b>${heading}</b><br>${t("visibilityWord")} ${formatVis(seg.visibilityM)}<br>${FOG_SAMPLE_NOTE}.`;
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch] ?? ch);
-}

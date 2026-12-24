@@ -99,7 +99,7 @@
       <div id="eyesLand" data-testid="eyes-land"></div>
 
       <footer class="land-foot">
-        <span data-i18n="offlineHint">Simulated demos work after caching. Route weather forecasts and maps need internet.</span>
+        <span data-i18n="offlineHint">The foggy road photo test works after caching. Route weather forecasts and maps need internet.</span>
         <button class="linkish" id="btnAboutLand" data-testid="about-land" data-i18n="aboutLand">About &amp; license</button>
       </footer>
     </section>
@@ -200,7 +200,6 @@
         <button class="photo-card" id="btnFogPhotoApp" data-testid="fog-photo-app" type="button">
           <img src="/foggy-highway.jpg" alt="Foggy highway with distant vehicles and lane markings" />
         </button>
-        <div class="demo-grid compact hidden" id="demoGridApp"></div>
       </aside>
 
       <aside class="sheet" id="tune" data-testid="tune-drawer">
@@ -229,7 +228,7 @@
         </section>
         <section class="rail-card">
           <h2 data-i18n="routeAhead">Route ahead</h2>
-          <p id="railRoute" data-testid="rail-route" data-i18n="demoRouteIdle">Simulated route countdown starts with a demo scene</p>
+          <p id="railRoute" data-testid="rail-route" data-i18n="routeIdle">Enable Route ahead for an hourly forecast</p>
           <p class="fine" data-fog-card data-testid="rail-fog">Open Route for a forecast.</p>
           <button class="sheet-btn" id="btnRouteDesk" data-testid="route-toggle-desk" data-i18n="routeAheadToggle">Toggle route ahead</button>
         </section>
@@ -280,7 +279,7 @@
           <button class="linkish" id="btnCloseAbout" data-i18n="close">Close</button>
         </div>
         <p class="brand-line" data-testid="about-brand">RaahVue — A Shenick Jain Product</p>
-        <p data-i18n="aboutBody">Compare the original camera image with an adjustable contrast filter. Fixed guide lines do not track lanes. Object labels are experimental and may miss or misidentify objects.</p>
+        <p data-i18n="aboutBody">Compare the original camera image with the dehazed view. Object labels are experimental and may miss or misidentify objects.</p>
         <p data-i18n="aboutSafety">Use it as a passenger or on a dashboard mount. It enhances visible light only and does not replace fog lights, low speed, or a safe following distance.</p>
         <p data-i18n="safetyEnhance">Enhances faint contrast already in your camera image — cannot see through solid opaque fog.</p>
         <p class="fine" data-i18n="aboutModel">Turn on Hazard to load the object model. Without it, only light patterns are marked.</p>
@@ -332,33 +331,6 @@
         <button type="button" class="btn primary" id="btnPlan" data-testid="compare-departures" data-i18n="departCompare">Compare departure times</button>
       </div>
       <div class="plan-grid" id="plannerCards" data-testid="planner-cards"></div>
-    </section>
-
-    <section class="suite hidden" id="view-reports" data-testid="view-reports" hidden>
-      <div class="suite-head">
-        <h2 data-i18n="reports">My road notes</h2>
-        <p class="fine" data-i18n="reportsLocal">My road notes stay only on this device. They are not shared, and other users cannot see them.</p>
-      </div>
-      <form class="report-form" id="reportForm" data-testid="report-form">
-        <input id="reportPlace" aria-label="Highway or place" data-testid="report-place" data-i18n-placeholder="place" placeholder="Highway or place" maxlength="80" required />
-        <select id="reportSeverity" aria-label="Condition" data-testid="report-severity">
-          <option value="haze" data-i18n="lightHaze">Light Haze</option>
-          <option value="fog" data-i18n="denseFog">Dense Fog</option>
-          <option value="zero" data-i18n="zeroVis">Zero Visibility</option>
-          <option value="rain" data-i18n="heavyRain">Heavy Rain</option>
-        </select>
-        <input id="reportNote" aria-label="Short note" maxlength="140" data-testid="report-note" data-i18n-placeholder="note" placeholder="Short note" />
-        <select id="reportTtl" aria-label="Note expires after" data-testid="report-ttl">
-          <option value="30" data-i18n="ttl30">30 min</option>
-          <option value="60" data-i18n="ttl60" selected>60 min</option>
-          <option value="90" data-i18n="ttl90">90 min</option>
-        </select>
-        <input id="reportLat" type="hidden" />
-        <input id="reportLon" type="hidden" />
-        <button type="button" class="btn ghost" id="btnReportGps" data-testid="report-gps" data-i18n="useGps">Use my GPS</button>
-        <button type="submit" class="btn primary" data-testid="submit-report" data-i18n="submitReport">Save note</button>
-      </form>
-      <div class="report-list" id="reportList" data-testid="report-list"></div>
     </section>
 
     <nav class="pill-tabs" id="pillTabs" data-testid="pill-tabs">

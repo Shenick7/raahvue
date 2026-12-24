@@ -25,7 +25,7 @@ import {
   syncSliderTune,
 } from "./presets";
 import { CameraSession, formatCameraError } from "./sources/camera";
-import { DEMO_SCENES, DemoRenderer } from "./sources/demo";
+import { DemoRenderer } from "./sources/demo";
 import { classifyMediaFile, loadMediaFile } from "./sources/media";
 import { FOG_PHOTO_URL, loadFoggyRoadPhoto } from "./sources/photo";
 import type { DemoId, FrameSource, PresetId, TuneKey, TuneParams } from "./types";
@@ -81,7 +81,7 @@ export async function boot(): Promise<void> {
     pipeline = new FogPipeline(canvas);
   } catch (e) {
     // No WebGL, or the GPU driver rejected a shader. Keep the whole app usable
-    // (route, planner, reports, demos, hazards) on a plain 2D canvas instead of stopping here.
+    // (route, planner, hazards) on a plain 2D canvas instead of stopping here.
     console.warn("RaahVue: WebGL pipeline unavailable, using basic mode", e);
     const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
     canvas.replaceWith(fresh);
@@ -174,10 +174,6 @@ export async function boot(): Promise<void> {
   restore();
   buildPresets();
   buildSliders();
-  const demoGrid = document.getElementById("demoGrid");
-  const demoGridApp = document.getElementById("demoGridApp");
-  if (demoGrid) buildDemoCards(demoGrid, "");
-  if (demoGridApp) buildDemoCards(demoGridApp, "app-");
   const preview = document.getElementById("fogPhotoPreview") as HTMLImageElement | null;
   if (preview) preview.src = FOG_PHOTO_URL;
   mountEyesGuides();
@@ -698,27 +694,6 @@ export async function boot(): Promise<void> {
         host.appendChild(lab);
       });
     }
-  }
-
-  function buildDemoCards(host: HTMLElement, prefix: string): void {
-    host.innerHTML = "";
-    DEMO_SCENES.forEach((scene) => {
-      const btn = document.createElement("button");
-      btn.className = "demo-card";
-      btn.dataset.testid = prefix + "demo-" + scene.id;
-      const c = document.createElement("canvas");
-      c.width = 480;
-      c.height = 220;
-      demo.drawStill(scene.id, c);
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      const titleKey = scene.id === "night" ? "demoNight" : scene.id === "mountain" ? "demoMountain" : scene.id === "rain" ? "demoRain" : "demoHighway";
-      const blurbKey = titleKey + "Blurb";
-      meta.innerHTML = `<b>${t(titleKey)}</b><span>${t(blurbKey)}</span>`;
-      btn.append(c, meta);
-      btn.addEventListener("click", () => void startDemo(scene.id));
-      host.appendChild(btn);
-    });
   }
 
   function syncUi(): void {
