@@ -148,6 +148,7 @@ export async function boot(): Promise<void> {
   let routeOn = false;
   let lastRouteFetch = 0;
   let idleTimer = 0;
+  let toastTimer = 0;
   let fpsCount = 0;
   let fpsT = performance.now();
   let lastFps = 0;
@@ -162,11 +163,11 @@ export async function boot(): Promise<void> {
   let draggingWipe = false;
   let tracks: Track[] = [];
   let visibility: VisibilityReading = {
-    condition: "DENSE FOG",
-    visibilityLabel: "Haze: Heavy · est.",
-    haze: 0.7,
-    luma: 0.4,
-    hazeClass: "Heavy",
+    condition: "WAITING",
+    visibilityLabel: "Waiting",
+    haze: 0,
+    luma: 0,
+    hazeClass: "Unknown",
     meteoVisibilityM: null,
   };
   let prevCondition = visibility.condition;
@@ -368,6 +369,7 @@ export async function boot(): Promise<void> {
   canvas.addEventListener("pointercancel", onPtrUp);
 
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeSheets(); return; }
     if (!source || app.classList.contains("hidden")) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
@@ -601,7 +603,7 @@ export async function boot(): Promise<void> {
     if (chip) {
       chip.classList.toggle("on", roadZoom);
       chip.setAttribute("aria-pressed", String(roadZoom));
-      chip.textContent = roadZoom ? "Road 1.8×" : "Road 1×";
+      chip.textContent = `Road ${digitalZoom.toFixed(1).replace(/\.0$/, "")}×`;
     }
     $("btnRoadZoom").textContent = roadZoom ? t("roadZoomOff") : t("roadZoom");
     $("btnRoadZoom").classList.toggle("on", roadZoom);
@@ -795,6 +797,9 @@ export async function boot(): Promise<void> {
     });
     $("btnCompare").classList.toggle("on", compare);
     $("btnCompareDesk").classList.toggle("on", compare);
+    for (const [id, on] of [["btnCompare", compare], ["btnCompareDesk", compare], ["btnVoice", voice.enabled], ["btnVoiceDesk", voice.enabled], ["btnHud", hud], ["btnHudDesk", hud], ["btnRoute", routeOn], ["btnRouteDesk", routeOn]] as const) {
+      $(id).setAttribute("aria-pressed", String(on));
+    }
     for (const id of ["btnHazard", "btnHazardDesk"]) {
       $(id).setAttribute("aria-pressed", String(hazards));
     }
@@ -920,6 +925,7 @@ export async function boot(): Promise<void> {
             : "Basic cues · CV";
     const statusLabel = sourceStatusLabel();
     $("visLabel").textContent = hazards ? modelText : statusLabel;
+    $("visLabel").title = $("visLabel").textContent;
     const spd = speed.speedKmh;
     $("speedNow").textContent = spd == null ? (sim ? "~sim --" : "GPS") : sim ? `~sim ${spd}` : String(spd);
     $("speedPill").querySelector<HTMLElement>(".unit")!.hidden = spd == null;
@@ -938,7 +944,7 @@ export async function boot(): Promise<void> {
       ? tracks.map((tr) => (sim ? "SIM · " : "") + displayHazard(tr.alert || tr.label)).filter(Boolean)
       : [];
     log.innerHTML = rows.length
-      ? rows.slice(0, 6).map((row) => `<li>${row}</li>`).join("")
+      ? rows.slice(0, 6).map((row) => `<li>${row.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c))}</li>`).join("")
       : `<li>${hazards ? (copilot.aiStatus === "ml" ? "No labels" : modelText) : "Detection off"}</li>`;
     const dot = $("aiDot");
     dot.hidden = !hazards;
@@ -1334,7 +1340,8 @@ export async function boot(): Promise<void> {
   function toast(msg: string): void {
     toastEl.textContent = msg;
     toastEl.classList.remove("hidden");
-    window.setTimeout(() => toastEl.classList.add("hidden"), 1800);
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.add("hidden"), 1800);
   }
 
   async function acquireWake(): Promise<void> {

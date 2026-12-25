@@ -136,7 +136,7 @@
       </div>
 
       <div class="hud-stack" id="hudStack">
-        <button class="route-pill hidden" id="routePill" data-testid="route-forecast" type="button">Clear (~1km+) in 8.4 km</button>
+        <button class="route-pill hidden" id="routePill" data-testid="route-forecast" type="button">Route forecast</button>
         <p class="fog-mini hidden" id="cockpitFog" data-fog-card data-testid="cockpit-fog">No forecast loaded yet. Choose a route to see one.</p>
         <p class="next-mini hidden" id="cockpitNextClear" data-testid="cockpit-next-clear"></p>
         <div class="alert-banner hidden" id="alertBanner" data-testid="alert-banner" role="alert"></div>
@@ -299,10 +299,10 @@
         <h2 data-i18n="route">Route &amp; Map</h2>
         <p class="fine" id="routeStatus" data-i18n="routePrompt">Enter origin and destination or use GPS</p>
       </div>
-      <form class="route-form" id="routeForm" onsubmit="return false">
+      <form class="route-form" id="routeForm">
         <label><span data-i18n="origin">Origin</span><input id="originInput" data-testid="origin-input" data-i18n-placeholder="originPlaceholder" placeholder="e.g. Ambur" autocomplete="off" /></label>
         <label><span data-i18n="destination">Destination</span><input id="destInput" data-testid="dest-input" data-i18n-placeholder="destinationPlaceholder" placeholder="e.g. Bengaluru" autocomplete="off" /></label>
-        <button type="button" class="btn primary" id="btnForecast" data-testid="forecast-route" data-i18n="forecastRoute">Forecast route</button>
+        <button type="submit" class="btn primary" id="btnForecast" data-testid="forecast-route" data-i18n="forecastRoute">Forecast route</button>
         <button type="button" class="btn ghost" id="btnGpsOrigin" data-testid="gps-origin" data-i18n="useGps">Use my GPS</button>
       </form>
       <p class="fine" data-i18n="routePrivacy">Route searches share endpoints with OSRM and route points with Open-Meteo. Use my GPS includes your location.</p>

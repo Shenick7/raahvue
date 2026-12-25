@@ -324,3 +324,14 @@ console.log("Camera, media, voice, and dashcam HUD checks passed");
   assert.ok(nightHits.every((d) => d.kind === "taillight"));
   console.log("Indoor light-cue rejection and night pair checks passed");
 }
+
+{
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /8\.4 km/, "no invented route placeholder");
+  assert.match(html, /id="routeForm"/);
+  assert.doesNotMatch(html, /onsubmit=/, "route form submits via JS handler, Enter works");
+  const app = readFileSync(new URL("../src/app.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /condition: "DENSE FOG",\s+visibilityLabel: "Haze: Heavy/, "no invented initial visibility");
+  console.log("Honesty placeholder checks passed");
+}

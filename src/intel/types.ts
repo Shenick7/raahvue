@@ -1,6 +1,6 @@
 export type HazardKind = "vehicle" | "person" | "bike" | "animal" | "taillight" | "headlight";
 export type Proximity = "far" | "mid" | "close";
-export type ConditionId = "DENSE FOG" | "LIGHT FOG" | "NIGHT GLARE" | "WET ROAD" | "CLEAR";
+export type ConditionId = "WAITING" | "DENSE FOG" | "LIGHT FOG" | "NIGHT GLARE" | "WET ROAD" | "CLEAR";
 export type AiStatus = "cv" | "loading" | "ml" | "offline";
 
 export interface Detection {
@@ -26,7 +26,7 @@ export interface VisibilityReading {
   visibilityLabel: string;
   haze: number;
   luma: number;
-  hazeClass: "Heavy" | "Moderate" | "Light" | "Clear";
+  hazeClass: "Heavy" | "Moderate" | "Light" | "Clear" | "Unknown";
   meteoVisibilityM: number | null;
 }
 

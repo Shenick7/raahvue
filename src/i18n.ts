@@ -113,7 +113,7 @@ const EN: Dict = {
   plannerWindowUnavailable: "Forecast unavailable for this window",
   rainUnavailable: "Rain radar is unavailable right now.",
   basicMode: "Basic mode uses a contrast filter. Edge highlighting and sharpening require WebGL.",
-  shortcuts: "Space hold original · C compare · M voice · H HUD mirror",
+  shortcuts: "1–9 filters · Space/C compare · T Pro Lab · M voice · H HUD · Esc close",
   demoRouteIdle: "Simulated route reading is unavailable",
   routeIdle: "Enable Route ahead for an hourly forecast",
   aboutTitle: "About RaahVue",

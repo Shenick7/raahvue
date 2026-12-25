@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 
 // Vite emits the initial module, preload links and styles in the built document.
@@ -9,8 +9,11 @@ const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(m => 
 if (!assets.some(a => a.endsWith(".js")) || !assets.some(a => a.endsWith(".css"))) {
   throw new Error("Incomplete application shell");
 }
+// Also precache the lazy map chunk (not the 1.8 MB ML worker) so Route
+// opens offline; tiles/forecasts still need internet and say so.
+const mapAssets = readdirSync("dist/assets").filter(f => /^map-.*\.(js|css)$/.test(f)).map(f => "/assets/" + f);
 const files = [...new Set(["/index.html", "/foggy-highway.jpg", "/manifest.webmanifest", "/favicon.svg",
-  "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png", ...assets])];
+  "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png", ...assets, ...mapAssets])];
 const template = readFileSync("public/sw.js", "utf8");
 const hash = createHash("sha256").update(template);
 for (const file of files) hash.update(file).update(read(file));

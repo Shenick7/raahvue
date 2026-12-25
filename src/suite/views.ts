@@ -213,7 +213,8 @@ export class SuiteController {
   }
 
   private bindRoute(): void {
-    document.getElementById("btnForecast")?.addEventListener("click", () => {
+    document.getElementById("routeForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
       const inputs = this.requireRouteInputs();
       if (inputs) void this.runForecast(inputs.origin, inputs.dest);
     });
@@ -441,6 +442,8 @@ export class SuiteController {
     }
     await this.map.mount();
     document.getElementById("togRain")?.classList.toggle("on", this.map.layers.rain);
+    document.getElementById("togRain")?.setAttribute("aria-pressed", String(this.map.layers.rain));
+    document.getElementById("togFog")?.setAttribute("aria-pressed", String(this.map.layers.fog));
     if (this.intel) this.map.drawRoute(this.intel);
   }
 
@@ -451,6 +454,7 @@ export class SuiteController {
     const layers = await this.map.setLayers({ [key]: wanted });
     const actual = layers[key];
     document.getElementById(key === "rain" ? "togRain" : "togFog")?.classList.toggle("on", actual);
+    document.getElementById(key === "rain" ? "togRain" : "togFog")?.setAttribute("aria-pressed", String(actual));
     if (key === "rain" && wanted && !actual) this.hooks.toast(t("rainUnavailable"));
   }
 
