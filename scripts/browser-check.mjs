@@ -193,6 +193,12 @@ await page.evaluate(()=>document.querySelector("#btnHome").click());
 assert.ok(await page.evaluate(async()=>!!(await caches.match("/foggy-highway.jpg"))));
 await page.locator("[data-testid=fog-photo]").click();
 await page.waitForFunction(()=>window.__clearlane.getState().source==="image");
+if(width===1280){
+  await page.keyboard.down(" ");
+  await page.waitForFunction(()=>window.__clearlane.getState().holdOriginal===true);
+  await page.keyboard.up(" ");
+  await page.waitForFunction(()=>window.__clearlane.getState().holdOriginal===false);
+}
 await page.evaluate(()=>document.querySelector('button[data-view="planner"]').click());
 await page.waitForFunction(()=>document.querySelector("#plannerCards").textContent.includes("Choose a route first"));
 assert.equal(await page.locator(".plan-card.best").count(),0);

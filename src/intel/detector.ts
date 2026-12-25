@@ -79,8 +79,16 @@ export class MlDetector {
 
   async detect(source: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement): Promise<Detection[]> {
     if (this.status !== "ml" || this.pending || !this.worker) return [];
-    const w = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
-    const h = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
+    const w = source instanceof HTMLVideoElement
+      ? source.videoWidth
+      : source instanceof HTMLImageElement
+        ? source.naturalWidth
+        : source.width;
+    const h = source instanceof HTMLVideoElement
+      ? source.videoHeight
+      : source instanceof HTMLImageElement
+        ? source.naturalHeight
+        : source.height;
     if (!w || !h) return [];
     const scale = Math.min(1, 288 / Math.max(w,h));
     const dw = Math.max(1, Math.round(w*scale));

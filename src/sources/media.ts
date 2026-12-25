@@ -77,11 +77,19 @@ export async function loadMediaFile(
     player.playsInline = true;
     player.preload = "auto";
     player.loop = true;
+    player.setAttribute("playsinline", "");
+    player.setAttribute("webkit-playsinline", "");
+    player.className = "decode-video";
+    player.setAttribute("aria-hidden", "true");
+    // iOS Safari often refuses to decode frames from a detached <video>.
+    // Keep the player in the document, matching the live camera element.
+    document.body.appendChild(player);
     player.src = url;
     const release = () => {
       player.pause();
       player.removeAttribute("src");
       player.load();
+      player.remove();
       if (video.src === url) {
         video.pause();
         video.removeAttribute("src");

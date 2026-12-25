@@ -241,9 +241,9 @@ void main(){
   vec3 localAir = max(clamp(uAir, vec3(0.20), vec3(1.0)), vec3(localA));
 
   // Local Dark-Channel veil subtraction.
-  float tMin = mix(0.24, 0.58, lamp);
-  float effOmega = omega * (0.22 + 0.78 * fogConf);
-  float t = clamp(1.0 - effOmega * 0.90 * veilDark / localA, tMin, 1.0);
+  float tMin = mix(0.20, 0.58, lamp);
+  float effOmega = omega * (0.28 + 0.72 * fogConf);
+  float t = clamp(1.0 - effOmega * 0.94 * veilDark / localA, tMin, 1.0);
   t = mix(t, 1.0, lamp * 0.80);
 
   float J = mix(Y, (Y - localA) / t + localA, effOmega);
@@ -287,7 +287,10 @@ void main(){
   Yo += clamp(markGain * mid * edgeWeight / (1.0 + 5.0 * abs(mid)), -0.18, 0.24);
 
   // Keep flat zero-signal sky and uniform video-fog walls silky smooth.
-  Yo = mix(Yo, baseY, flatSky * omega * (1.0 - lamp) * 0.78);
+  Yo = mix(Yo, baseY, flatSky * omega * (1.0 - lamp) * 0.52);
+  // After veil removal, restore a bounded share of local contrast so
+  // night-fog lanes and vehicle edges stay visible instead of going flat grey.
+  Yo += fogConf * omega * structure * 0.20 * (Yo - mJ) / (1.0 + 3.8 * abs(Yo - mJ));
 
   // Raah Focus directional structure boost.
   if (p_focus > 0.001) {
@@ -356,9 +359,12 @@ void main(){
     Yo += p_sharp * clamp(hp, -0.032, 0.032) * lit * structure * dirBoost * (1.0 - 0.65 * clearTex);
   }
 
-  // Gentle global histogram stretch applied to Yo (never raw Y) and only
-  // when the road band is not dark night sky (uWindow.x > 0.24).
-  float stretchGate = smoothstep(0.24, 0.36, uWindow.x) * (1.0 - lamp);
+  // Stretch washed-out fog even when the road band is dark. The old
+  // bright-centre gate (uWindow.x > 0.24) switched this off on real
+  // night-fog driving video, so Dense Fog barely changed the picture.
+  // Keep a weaker gate for clear night scenes so sensor noise is not lifted.
+  float fogStretch = smoothstep(0.28, 0.62, omega) * smoothstep(1.04, 1.35, uWindow.y);
+  float stretchGate = max(smoothstep(0.24, 0.36, uWindow.x), fogStretch) * (1.0 - lamp);
   float stretchStr = smoothstep(1.05, 2.6, uWindow.y) * omega * stretchGate * 0.32;
   if (stretchStr > 0.001) {
     float sx = (Yo - uWindow.x) * min(uWindow.y, 2.0);
