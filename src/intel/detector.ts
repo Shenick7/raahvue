@@ -46,7 +46,9 @@ export class MlDetector {
       this.status = "loading";
       const worker = new Worker(new URL("./detect.worker.ts", import.meta.url), { type: "module" });
       this.worker = worker;
-      this.timer = window.setTimeout(() => this.stop(true), 9000);
+      // First load downloads TF.js and the model (several MB). Slow mobile
+      // data can need far more than 9 s; giving up early left Hazard offline.
+      this.timer = window.setTimeout(() => this.stop(true), 45000);
       worker.onerror = (e) => {
         e.preventDefault();
         if (this.worker === worker) this.stop(true);

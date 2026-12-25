@@ -173,7 +173,9 @@ export async function buildRouteIntel(originName: string, destName: string, orig
     throw new Error(SAME_LOCATION_ERROR);
   }
   const routed = await fetchRoad(origin, destination);
-  const points = sampleRoute(routed.geometry, routed.sampleDistanceKm, 10);
+  // About one forecast sample per 25 km so fog patches on long drives are
+  // not skipped (a 750 km trip used to get one sample every ~80 km).
+  const points = sampleRoute(routed.geometry, routed.sampleDistanceKm, samplesForKm(routed.distanceKm ?? routed.sampleDistanceKm));
   let weatherOffline = false;
   let utcOffsetSeconds = browserOffsetSeconds();
   let timezone = "local";
@@ -310,8 +312,13 @@ export function segmentAtHour(segment: SegmentForecast, hourIsoPrefix: string): 
   return segment.hours.find((h) => h.time.startsWith(hourIsoPrefix)) ?? null;
 }
 
+export function samplesForKm(km: number): number {
+  if (!Number.isFinite(km) || km <= 0) return 10;
+  return Math.max(10, Math.min(24, Math.round(km / 25) + 1));
+}
+
 export function sampleRoute(geometry: [number, number][], sampleDistanceKm: number, count: number): RoutePoint[] {
-  const n = Math.max(8, Math.min(12, count));
+  const n = Math.max(8, Math.min(24, count));
   if (!geometry.length) return [];
   const cum = cumulativeKm(geometry);
   const totalKm = cum[cum.length - 1] ?? 0;

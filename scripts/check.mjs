@@ -335,3 +335,15 @@ console.log("Camera, media, voice, and dashcam HUD checks passed");
   assert.doesNotMatch(app, /condition: "DENSE FOG",\s+visibilityLabel: "Haze: Heavy/, "no invented initial visibility");
   console.log("Honesty placeholder checks passed");
 }
+
+{
+  const { samplesForKm } = await import("../src/suite/routeIntel.ts");
+  const { dayLabel } = await import("../src/suite/planner.ts");
+  assert.equal(samplesForKm(157), 10, "short trips keep 10 samples");
+  assert.ok(samplesForKm(750) >= 24 - 1, "long trips get denser samples");
+  assert.equal(samplesForKm(5000), 24, "sample count is capped");
+  assert.equal(samplesForKm(NaN), 10);
+  assert.equal(dayLabel("2026-12-26T05:00"), "26 Dec");
+  assert.equal(dayLabel("2027-01-03T09:00"), "3 Jan");
+  console.log("Route sample density and planner day labels passed");
+}

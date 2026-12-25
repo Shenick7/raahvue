@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#000000" />
     <meta
       name="description"
-      content="RaahVue — A Shenick Jain Product. Compare camera filters and plan with route weather. Filters cannot reveal objects hidden by fog."
+      content="RaahVue — A Shenick Jain Product. Free fog and night driving camera filters for your phone, plus an hourly fog and visibility forecast for your road trip in India. Filters cannot reveal objects hidden by fog."
     />
     <link rel="canonical" href="https://raahvue.vercel.app/" />
     <meta property="og:type" content="website" />
@@ -33,7 +33,8 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>RaahVue — A Shenick Jain Product</title>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"RaahVue","alternateName":"RaahVue — A Shenick Jain Product","url":"https://raahvue.vercel.app/","applicationCategory":"TravelApplication","operatingSystem":"Any (web browser)","description":"Fog and night driving camera filters and an hourly fog forecast along your route.","author":{"@type":"Person","name":"Shenick Jain"},"offers":{"@type":"Offer","price":"0","priceCurrency":"INR"}}</script>
+    <title>RaahVue — Fog &amp; Night Driving Camera and Route Fog Forecast · A Shenick Jain Product</title>
   </head>
   <body data-view="cockpit">
     <video id="vid" playsinline muted autoplay></video>
@@ -142,7 +143,7 @@
         <div class="alert-banner hidden" id="alertBanner" data-testid="alert-banner" role="alert"></div>
       </div>
       <div class="rec-pill hidden" id="recPill">REC <span id="recTime">0:00</span></div>
-      <button class="views-chip" id="btnViews" data-testid="views-chip" type="button" data-i18n="views">Views</button>
+      <button class="views-chip" id="btnViews" data-testid="views-chip" type="button" data-i18n="views">Map</button>
       <button class="views-chip road-chip on" id="btnRoadZoomChip" data-testid="road-zoom-chip" type="button" aria-pressed="true">Road 1.8×</button>
 
       <div class="cockpit-controls" id="cockpitControls" data-testid="cockpit-controls">

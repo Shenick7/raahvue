@@ -66,7 +66,7 @@ const EN: Dict = {
   weatherOffline: "Hourly forecast unavailable. Refresh Route.",
   mapOffline: "Map tiles unavailable. Route segments are listed below.",
   loadingRoute: "Loading route forecast…",
-  views: "Views",
+  views: "Map",
   roadZoom: "Road zoom 1.8×",
   roadZoomOff: "Road zoom off",
   eyebrow: "On-device camera processing",

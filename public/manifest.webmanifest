@@ -1,7 +1,7 @@
 {
   "name": "RaahVue — A Shenick Jain Product",
   "short_name": "RaahVue",
-  "description": "RaahVue — A Shenick Jain Product. On-device camera filters and route weather.",
+  "description": "RaahVue — A Shenick Jain Product. Fog and night driving camera filters, plus an hourly fog forecast for your route.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -20,7 +20,14 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
+  "categories": ["navigation", "weather", "travel"],
   "id": "/"
 }

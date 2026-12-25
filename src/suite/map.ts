@@ -11,8 +11,10 @@ export interface MapLayers {
 }
 
 const TILE_HOSTS = [
-  "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
+  // openstreetmap.org first: the .de style labels places in German
+  // ("Indien", "Karatschi"), which reads oddly for Indian drivers.
   "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  "https://tile.openstreetmap.de/{z}/{x}/{y}.png",
   "https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
 ];
 /** Shown in the legend and fog popups so sample circles are not read as measured fog. */

@@ -310,7 +310,7 @@ export class SuiteController {
       const parts = [
         `${intel.origin.label} → ${intel.destination.label}`,
         ...(intel.cached ? ["Cached/offline"] : intel.weatherOffline ? ["Offline"] : []),
-        new Date(intel.fetchedAt).toLocaleString(),
+        new Date(intel.fetchedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
       ];
       if (intel.fallback) {
         // Approx. corridor only: no road km/min exist, so none are shown.

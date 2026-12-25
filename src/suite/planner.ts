@@ -65,7 +65,7 @@ function plannable(intel: RouteIntel): boolean {
 function scoreDeparture(intel: RouteIntel, time: DepartureHour, now: number): DeparturePlan {
   const offset = intel.utcOffsetSeconds ?? 0;
   const start = nextOccurrenceMs(now, time.hour, time.minute, offset);
-  const label = routeHourKey(start, offset).slice(5, 10) + " · " + formatClock(time.hour, time.minute);
+  const label = dayLabel(routeHourKey(start, offset)) + " · " + formatClock(time.hour, time.minute);
   if (!plannable(intel)) {
     return {
       label,
@@ -143,4 +143,13 @@ export function formatVis(m: number | null): string {
 
 export function fogWord(): string {
   return t("fogWord");
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-26T05:00" -> "26 Dec" (was "12-26", which reads as a US date). */
+export function dayLabel(hourKey: string): string {
+  const month = Number(hourKey.slice(5, 7));
+  const day = Number(hourKey.slice(8, 10));
+  return MONTHS[month - 1] ? `${day} ${MONTHS[month - 1]}` : hourKey.slice(5, 10);
 }

@@ -129,6 +129,8 @@ export async function boot(): Promise<void> {
         landing.classList.add("hidden");
         app.classList.remove("hidden");
         suite.onCockpitEnter();
+        // Controls may have faded while another view was open: show them again.
+        bumpIdle();
       }
     },
     closeSheets: () => dismissSheets(),
