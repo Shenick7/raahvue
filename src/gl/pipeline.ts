@@ -68,6 +68,7 @@ export class FogPipeline implements FramePipeline {
   private haze = 0.35;
   private luma = 0.4;
   private highlight = 0.1;
+  private lastUploadKey = "";
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -109,6 +110,7 @@ export class FogPipeline implements FramePipeline {
     this.W = 0;
     this.H = 0;
     this.resetTemporal();
+    this.lastUploadKey = "";
     this.quad = must(gl.createBuffer(), "buffer");
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -161,11 +163,15 @@ export class FogPipeline implements FramePipeline {
     if (!B) return false;
 
     const gl = this.gl;
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.frameTex);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    const uploadKey = sourceUploadKey(source, size);
+    if (uploadKey !== this.lastUploadKey) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.frameTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      this.lastUploadKey = uploadKey;
+    }
 
     this.use(this.programs.acc);
     this.target(B.accB);
@@ -199,7 +205,7 @@ export class FogPipeline implements FramePipeline {
     this.draw();
     this.blur2(B.dev, B.devT, 2);
 
-    if (this.frameNo % 6 === 0) {
+    if (this.frameNo % 15 === 0) {
       this.use(this.programs.copy);
       this.target(B.stats);
       this.bindTex(0, B.accA.t, this.programs.copy.u.uSrc);
@@ -288,17 +294,43 @@ export class FogPipeline implements FramePipeline {
     if (litCount >= n * 0.25) {
       hist.set(histLit);
     }
-    const luma = lumaSum / n;
-    const dark = darkSum / n;
+    const luma = lumaSum / Math.max(1, n);
+    const dark = darkSum / Math.max(1, n);
     let contrast = 0;
     for (let i = 0; i < n; i++) contrast += Math.abs(lumas[i] - luma);
-    contrast /= n;
+    contrast /= Math.max(1, n);
 
-    const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => lumas[b] - lumas[a]);
+    // Keep a small bright-pixel set instead of sorting the whole road band.
+    // Full Array.sort every stats tick hitched phones during live preview.
     const top = Math.max(8, Math.floor(n * 0.02));
+    const topIdx = new Int32Array(top);
+    const topY = new Float32Array(top);
+    let topN = 0;
+    for (let i = 0; i < n; i++) {
+      const y = lumas[i];
+      if (topN < top) {
+        let k = topN++;
+        while (k > 0 && topY[k - 1] < y) {
+          topY[k] = topY[k - 1];
+          topIdx[k] = topIdx[k - 1];
+          k--;
+        }
+        topY[k] = y;
+        topIdx[k] = i;
+      } else if (y > topY[top - 1]) {
+        let k = top - 1;
+        while (k > 0 && topY[k - 1] < y) {
+          topY[k] = topY[k - 1];
+          topIdx[k] = topIdx[k - 1];
+          k--;
+        }
+        topY[k] = y;
+        topIdx[k] = i;
+      }
+    }
     let ar = 0, ag = 0, ab = 0, count = 0;
-    for (let k = 0; k < top; k++) {
-      const i = order[k];
+    for (let k = 0; k < topN; k++) {
+      const i = topIdx[k];
       const px = pixIdx[i] * 4;
       const r = this.statsPix[px] / 255;
       const g = this.statsPix[px + 1] / 255;
@@ -312,14 +344,14 @@ export class FogPipeline implements FramePipeline {
     }
     if (count < 4) {
       ar = ag = ab = 0;
-      for (let k = 0; k < top; k++) {
-        const i = order[k];
+      for (let k = 0; k < topN; k++) {
+        const i = topIdx[k];
         const px = pixIdx[i] * 4;
         ar += this.statsPix[px] / 255;
         ag += this.statsPix[px + 1] / 255;
         ab += this.statsPix[px + 2] / 255;
       }
-      count = top;
+      count = Math.max(1, topN);
     }
     const estR = clamp(ar / count, 0.2, 1);
     const estG = clamp(ag / count, 0.2, 1);
@@ -483,6 +515,17 @@ export class FogPipeline implements FramePipeline {
     const dispScale = Math.min((r.width || this.W) / this.W, (r.height || this.H) / this.H) || 1;
     return Math.max(1, 1.6 / dispScale) / this.W;
   }
+}
+
+function sourceUploadKey(source: TexImageSource, size: [number, number]): string {
+  if (source instanceof HTMLVideoElement) {
+    return `v:${source.currentTime}:${size[0]}x${size[1]}`;
+  }
+  if (source instanceof HTMLImageElement) {
+    return `i:${source.src}:${size[0]}x${size[1]}`;
+  }
+  // Animated demo canvases redraw every tick, so always upload them.
+  return `x:${size[0]}x${size[1]}:${performance.now()}`;
 }
 
 export function sourceSize(source: TexImageSource): [number, number] | null {

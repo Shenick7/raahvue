@@ -29,7 +29,13 @@ html, body {
 }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-#vid { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#vid, .decode-video {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  opacity: 0.01;
+  pointer-events: none;
+}
 .hidden { display: none !important; }
 .err { color: #ff8d80; min-height: 1.2em; margin: 8px 0 0; }
 .err.note { color: #f5c46b; }
@@ -599,13 +605,13 @@ body.cockpit-live .views-chip { display: inline-flex; }
   border: 1px solid var(--line);
   max-width: calc(100vw - 196px);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
   overflow: hidden;
 }
-.tele-main { display: flex; gap: 6px; align-items: baseline; min-width: 0; flex: 1 1 auto; }
+.tele-main { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; min-width: 0; flex: 1 1 auto; }
 .cond { color: var(--amber); font-weight: 800; letter-spacing: 0.04em; font-size: 12px; white-space: nowrap; }
 .vis { color: var(--cyan); font-weight: 700; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.tele-speed { border: 0; padding: 4px; background: transparent; color: var(--txt); font-weight: 700; cursor: pointer; }
+.tele-speed { border: 0; padding: 8px 6px; min-height: 36px; background: transparent; color: var(--txt); font-weight: 700; cursor: pointer; }
 .tele-speed .sep, .tele-speed .unit { color: var(--mut); font-weight: 600; }
 .tele-speed.over { color: var(--crimson); animation: pulse 1s ease-in-out infinite; }
 .tele-speed.warn { color: var(--amber); }
@@ -671,6 +677,7 @@ body.cockpit-live .views-chip { display: inline-flex; }
   right: auto;
   bottom: auto;
   padding: 8px 12px;
+  min-height: 44px;
   border-radius: 16px;
   background: rgba(0, 0, 0, 0.82);
   border: 1px solid #1b2a36;
@@ -683,7 +690,7 @@ body.cockpit-live .views-chip { display: inline-flex; }
   font-size: 12px;
   font-weight: 700;
 }
-.strength-bar input, .strength-desk input { flex: 1; accent-color: var(--cyan); }
+.strength-bar input, .strength-desk input { flex: 1; accent-color: var(--cyan); min-height: 28px; }
 .photo-card {
   display: block;
   width: 100%;
@@ -848,7 +855,11 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
   grid-column: 1 / -1;
   text-align: left;
   padding: 10px 14px;
-  border-inline-start: 3px solid var(--cyan);
+  border-inline-start: 3px solid #3a5164;
+}
+.mode-grid button.on[data-preset="focus"],
+.mode-grid button.on[data-preset="beam"] {
+  border-inline-start-color: var(--cyan);
 }
 .mode-grid button[data-hint]::after {
   content: attr(data-hint);
@@ -999,7 +1010,7 @@ body.cockpit-live:has(#simBanner:not(.hidden)) .sheet {
   .plan-card ol { display: none; }
   .suite-head p { margin: 2px 0 0; }
   .map-wrap { height: 42vh; }
-  .telemetry { top: calc(var(--safe-t) + 6px); padding: 6px 8px; max-width: calc(100vw - 78px); gap: 6px; }
+  .telemetry { top: calc(var(--safe-t) + 6px); padding: 6px 8px; max-width: calc(100vw - 200px); gap: 6px; white-space: normal; }
   .vis { font-size: 11px; }
   .dock { padding: 6px; grid-template-columns: repeat(8, 1fr); }
   .cockpit-controls { gap: 6px; bottom: calc(var(--safe-b) + 6px); }

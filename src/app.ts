@@ -6,6 +6,7 @@ import {
 } from "./capture";
 import { BasicPipeline } from "./gl/basic";
 import { FogPipeline, type FramePipeline } from "./gl/pipeline";
+import { intelIntervalMs } from "./intel/device";
 import { CopilotEngine } from "./intel/engine";
 import { SpeedSensor } from "./intel/gps";
 import { drawOverlay } from "./intel/overlay";
@@ -374,6 +375,14 @@ export async function boot(): Promise<void> {
     if (e.key === "Escape") { closeSheets(); return; }
     if (!source || app.classList.contains("hidden")) return;
     const tag = (e.target as HTMLElement | null)?.tagName;
+    if (e.key === " ") {
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      e.preventDefault();
+      holdOriginal = true;
+      syncUi();
+      bumpIdle();
+      return;
+    }
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
     const map: Record<string, PresetId> = {
       "1": "auto",
@@ -391,16 +400,19 @@ export async function boot(): Promise<void> {
     if (e.key === "t" || e.key === "T") openSheet("tune");
     if (e.key === "h" || e.key === "H") toggleHud();
     if (e.key === "m" || e.key === "M") toggleVoice();
-    if (e.key === " ") {
-      e.preventDefault();
-      toggleCompare();
-    }
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.key !== " ") return;
+    if (!holdOriginal) return;
+    holdOriginal = false;
+    syncUi();
   });
 
   document.addEventListener("visibilitychange", () => {
     copilot.reset();
     tracks = [];
     cameraTime = -1;
+    videoTick = "";
     renderFailedAt = 0;
     if (document.visibilityState === "visible" && source) {
       if (hazards) copilot.startMl();
@@ -419,9 +431,22 @@ export async function boot(): Promise<void> {
 
   let previousFrame = 0;
   let cameraTime = -1;
+  let videoTick = "";
   let lastProgress = 0;
   let renderFailedAt = 0;
   let retryPlayback = false;
+  let frameWatchGen = 0;
+  const watchVideoFrames = (video: HTMLVideoElement) => {
+    const gen = ++frameWatchGen;
+    const step = () => {
+      if (gen !== frameWatchGen) return;
+      video.dataset.frameTick = String((Number(video.dataset.frameTick || "0") + 1) % 1_000_000);
+      if ("requestVideoFrameCallback" in video) {
+        video.requestVideoFrameCallback(step);
+      }
+    };
+    if ("requestVideoFrameCallback" in video) video.requestVideoFrameCallback(step);
+  };
   const mobile = matchMedia("(pointer: coarse)").matches;
   function stalled(message: string) {
     goHome();
@@ -444,17 +469,29 @@ export async function boot(): Promise<void> {
       const interval = pipeline instanceof BasicPipeline ? 64 : mobile ? 40 : 32;
       if (now - previousFrame < interval) return;
     }
-    if (source.kind === "camera") {
-      if (vid.currentTime !== cameraTime) {
-        cameraTime = vid.currentTime;
-        lastProgress = now;
-        retryPlayback = false;
-      } else if (now - lastProgress > 4000) {
-        stalled("Camera stopped updating. Start the camera again to retry.");
-        return;
-      } else if (now - lastProgress > 1200 && !retryPlayback) {
-        retryPlayback = true;
-        void vid.play().catch(() => undefined);
+    if (source.kind === "camera" || source.kind === "video") {
+      const media = source.element;
+      if (media instanceof HTMLVideoElement) {
+        const tick = media.dataset.frameTick || "";
+        const timeMoved = media.currentTime !== cameraTime;
+        // Some Android camera streams keep currentTime at 0 while frames
+        // still arrive. Count those frames, but a frozen non-zero clock
+        // still means the preview stalled.
+        const tickMoved = tick !== videoTick && media.currentTime === 0;
+        if (timeMoved || tickMoved) {
+          cameraTime = media.currentTime;
+          videoTick = tick;
+          lastProgress = now;
+          retryPlayback = false;
+        } else if (now - lastProgress > 4000) {
+          stalled(source.kind === "camera"
+            ? "Camera stopped updating. Start the camera again to retry."
+            : "Video stopped updating. Load the clip again, or try a shorter MP4 or WebM file.");
+          return;
+        } else if (now - lastProgress > 1200 && !retryPlayback) {
+          retryPlayback = true;
+          void media.play().catch(() => undefined);
+        }
       }
     }
     speed.expire();
@@ -497,7 +534,7 @@ export async function boot(): Promise<void> {
       lastRouteFetch = now;
       void route.updateLive(speed.fix, Date.now()).then(() => updateRoutePill());
     }
-    if (now - lastIntel > 180) {
+    if (now - lastIntel > intelIntervalMs()) {
       lastIntel = now;
       const wet = source.kind === "demo" ? demo.wetHint() : false;
       const reading = copilot.analyze(source.element, pipeline.getStats(), wet, now, suite.currentVisibilityM?.() ?? null);
@@ -534,6 +571,7 @@ export async function boot(): Promise<void> {
       await camera.start({ facing: "environment" });
       if (session !== id) return;
       source = camera.asSource();
+      watchVideoFrames(vid);
       pipeline.resetTemporal();
       enterApp();
     } catch (e) {
@@ -588,6 +626,7 @@ export async function boot(): Promise<void> {
       }
       stopSource();
       source = media;
+      if (media.element instanceof HTMLVideoElement) watchVideoFrames(media.element);
       pipeline.resetTemporal();
       enterApp();
     } catch (e) {
@@ -623,6 +662,7 @@ export async function boot(): Promise<void> {
     applyRoadZoom();
     closeSheets();
     compare = true;
+    lastProgress = performance.now();
     suite.onCockpitEnter();
     syncSimBanner();
     syncUi();
@@ -685,6 +725,9 @@ export async function boot(): Promise<void> {
   function stopSource(): void {
     session++;
     cameraTime = -1;
+    videoTick = "";
+    lastProgress = 0;
+    frameWatchGen++;
     renderFailedAt = 0;
     if (preset === "auto") params = autoTarget(0.4, 0.4, 0.1, params.scale);
     gpsRequested = false;
@@ -1101,6 +1144,7 @@ export async function boot(): Promise<void> {
       if (hazards) copilot.startMl();
       tracks = [];
       source = camera.asSource();
+      watchVideoFrames(vid);
       pipeline.resetTemporal();
       updateCamTools();
     } catch (e) {
@@ -1110,6 +1154,7 @@ export async function boot(): Promise<void> {
         await camera.start(prevDeviceId ? { deviceId: prevDeviceId } : { facing: prevFacing });
         if (session !== id) return;
         source = camera.asSource();
+        watchVideoFrames(vid);
         pipeline.resetTemporal();
         updateCamTools();
       } catch (restoreError) {

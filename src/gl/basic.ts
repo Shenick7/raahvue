@@ -64,7 +64,7 @@ export class BasicPipeline implements FramePipeline {
     const ctx = this.ctx;
 
     ctx.drawImage(img, 0, 0, w, h);
-    if (this.frameNo % 6 === 0) {
+    if (this.frameNo % 15 === 0) {
       this.readStats(img);
       const next = contrastWindow(this.stats.hist);
       const response = this.frameNo === 0 ? 1 : 0.25;
@@ -137,9 +137,9 @@ export class BasicPipeline implements FramePipeline {
           Ywork = mix(Y, mean, clamp(params.dn, 0, 1) * 0.42 * flatDark);
         }
         const localA = clamp(Math.max(A, Math.max(mean, wide) * 1.12 + 0.10), 0.42, 0.98);
-        const effOmega = omega * (0.30 + 0.70 * fogConf);
-        const tMin = mix(0.24, 0.58, lamp);
-        let t = clamp(1 - effOmega * 0.92 * Math.min(wide, Math.max(mean * 0.85, dark)) / localA, tMin, 1);
+        const effOmega = omega * (0.32 + 0.68 * fogConf);
+        const tMin = mix(0.20, 0.58, lamp);
+        let t = clamp(1 - effOmega * 0.94 * Math.min(wide, Math.max(mean * 0.85, dark)) / localA, tMin, 1);
         t = mix(t, 1, lamp * 0.80);
         const J = mix(Ywork, (Ywork - localA) / Math.max(t, 0.20) + localA, effOmega);
         const mJ = mix(mean, (mean - localA) / Math.max(t, 0.20) + localA, effOmega);
@@ -156,7 +156,8 @@ export class BasicPipeline implements FramePipeline {
         const boostMed = dMed / (1 + 5.5 * Math.abs(dMed));
         const boostBroad = dBroad / (1 + 5.5 * Math.abs(dBroad));
         let Yo = baseY + boostMed * (g - 1) + boostBroad * (0.32 * omega * fogConf * (1 - 0.75 * sky));
-        Yo = mix(Yo, baseY, sky * omega * (1 - lamp) * 0.65);
+        Yo = mix(Yo, baseY, sky * omega * (1 - lamp) * 0.48);
+        Yo += fogConf * omega * (1 - sky) * 0.18 * (Yo - mJ) / (1 + 3.8 * Math.abs(Yo - mJ));
         Yo += params.shadow * 0.45 * clamp(Yo, 0, 1) * (1 - clamp(Yo, 0, 1)) * (1 - clamp(Yo, 0, 1));
         Yo -= params.glare * 0.14 * clamp(Yo, 0, 1) * clamp(Yo, 0, 1) * clamp(Yo, 0, 1);
         if (beamAmt > 0.001) {
@@ -190,7 +191,8 @@ export class BasicPipeline implements FramePipeline {
           const boost = amount * d * (0.85 + omega) / (1 + Math.abs(d) / 0.075);
           Yo = mix(Yo, Yo + boost * (1 - 0.85 * sky), 0.65 * params.focus);
         }
-        const stretchGate = smoothstep(0.24, 0.36, center) * (1 - lamp);
+        const fogStretch = smoothstep(0.28, 0.62, omega) * smoothstep(1.04, 1.35, stretch);
+        const stretchGate = Math.max(smoothstep(0.24, 0.36, center), fogStretch) * (1 - lamp);
         const sx = (Yo - center) * Math.min(stretch, 2.2);
         const stretched = 0.42 + sx / Math.sqrt(1 + 4.5 * sx * sx);
         Yo = mix(Yo, stretched, stretchAmt * 0.38 * stretchGate);
@@ -300,11 +302,35 @@ export class BasicPipeline implements FramePipeline {
     let contrast = 0;
     for (let i = 0; i < n; i++) contrast += Math.abs(lumas[i] - luma);
     contrast /= Math.max(1, n);
-    const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => lumas[b] - lumas[a]);
-    const top = Math.max(8, Math.floor(n * 0.02));
+    const top = Math.max(8, Math.floor(Math.max(1, n) * 0.02));
+    const topIdx = new Int32Array(top);
+    const topY = new Float32Array(top);
+    let topN = 0;
+    for (let i = 0; i < n; i++) {
+      const y = lumas[i];
+      if (topN < top) {
+        let k = topN++;
+        while (k > 0 && topY[k - 1] < y) {
+          topY[k] = topY[k - 1];
+          topIdx[k] = topIdx[k - 1];
+          k--;
+        }
+        topY[k] = y;
+        topIdx[k] = i;
+      } else if (y > topY[top - 1]) {
+        let k = top - 1;
+        while (k > 0 && topY[k - 1] < y) {
+          topY[k] = topY[k - 1];
+          topIdx[k] = topIdx[k - 1];
+          k--;
+        }
+        topY[k] = y;
+        topIdx[k] = i;
+      }
+    }
     let ar = 0, ag = 0, ab = 0, count = 0;
-    for (let k = 0; k < top; k++) {
-      const i = order[k];
+    for (let k = 0; k < topN; k++) {
+      const i = topIdx[k];
       const p = pixIdx[i] * 4;
       ar += px[p] / 255;
       ag += px[p + 1] / 255;
