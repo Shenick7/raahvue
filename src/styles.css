@@ -1150,3 +1150,142 @@ body.guide-open .suite {
 @media (display-mode: standalone) {
   #btnInstall { display: none !important; }
 }
+
+
+/* Live India Highway & Fog Briefing (Okabe-Ito colour-blind-safe palette) */
+.live-intel {
+  margin: 18px 0;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #f8fafc;
+}
+.intel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.intel-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+.intel-desc {
+  margin: 4px 0 0;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+}
+.intel-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.intel-tab {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.7);
+  color: #e2e8f0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.intel-tab.active {
+  background: #0072B2;
+  border-color: #56B4E9;
+  color: #ffffff;
+}
+.intel-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.intel-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+.intel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.intel-name {
+  display: block;
+  font-size: 0.92rem;
+  color: #ffffff;
+}
+.intel-sub {
+  display: block;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+.intel-caution {
+  margin: 6px 0 4px;
+  font-size: 0.84rem;
+  color: #f1f5f9;
+}
+.intel-stations {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+.intel-pill {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.sev-good { background: #0072B2; color: #ffffff; }
+.sev-moderate { background: #E69F00; color: #111827; }
+.sev-poor { background: #D55E00; color: #ffffff; }
+.sev-severe { background: #CC79A7; color: #111827; }
+.sev-unavailable { background: #475569; color: #f8fafc; }
+.intel-note, .intel-loading {
+  margin: 0 0 10px;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+.intel-fallback {
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(124, 45, 18, 0.35);
+  border: 1px solid #D55E00;
+  font-size: 0.84rem;
+}
+.intel-retry {
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #56B4E9;
+  background: #0072B2;
+  color: #ffffff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.intel-foot {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+}
+.intel-foot a { color: #56B4E9; text-decoration: underline; }
