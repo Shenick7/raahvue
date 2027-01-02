@@ -467,5 +467,11 @@ console.log("Camera, media, voice, and dashcam HUD checks passed");
   assert.match(html, /Air quality from CPCB PM2\.5 via data\.gov\.in/);
   const sitemap = (await import("node:fs")).readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
   assert.match(sitemap, /https:\/\/raahvue.pages.dev\/share/);
+  const headers = (await import("node:fs")).readFileSync(new URL("../public/_headers", import.meta.url), "utf8");
+  assert.match(headers, /script-src [^;]*https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js/);
+  assert.match(headers, /connect-src [^;]*https:\/\/cloudflareinsights\.com/);
+  const indexHtml = (await import("node:fs")).readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(indexHtml, /cloudflareinsights|beacon\.min\.js/, "Cloudflare injects the analytics beacon on deploy");
+  assert.doesNotMatch(html, /cloudflareinsights|beacon\.min\.js/, "share page has no manual analytics beacon");
   console.log("Journey card matching, omitted chips, and share SEO checks passed");
 }
