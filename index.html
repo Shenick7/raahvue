@@ -50,6 +50,7 @@
         <button type="button" data-view="cockpit" data-testid="nav-cockpit" data-i18n="cockpit">Cockpit</button>
         <button type="button" data-view="route" data-testid="nav-route" data-i18n="route">Route &amp; Map</button>
         <button type="button" data-view="planner" data-testid="nav-planner" data-i18n="planner">Planner</button>
+        <a href="/share" data-testid="nav-share" data-i18n="shareCard">Share card</a>
       </nav>
       <div class="chrome-tools">
         <span class="net" id="netStatus" data-testid="net-status">Online</span>
@@ -81,6 +82,7 @@
         <button class="btn primary" id="btnCamera" data-testid="start-camera" data-i18n="startCamera">Start rear camera</button>
         <button class="btn primary" id="btnFogPhoto" data-testid="fog-photo" data-i18n="testFogPhoto">Test on foggy road photo</button>
         <button class="btn ghost route-cta" type="button" id="btnRouteWeatherLand" data-testid="route-weather-land" data-view="route" data-i18n="routeWeatherCta">Check route weather</button>
+        <a class="btn ghost route-cta" href="/share" id="btnShareLand" data-testid="share-card-land" data-i18n="shareCardCta">Share journey card</a>
         <button class="btn ghost" id="btnFile" data-testid="load-file" data-i18n="loadFile">Load photo or video</button>
       </div>
       <p id="landErr" class="err" role="alert"></p>
@@ -318,6 +320,7 @@
         <p data-fog-card>No forecast loaded yet. Choose a route to see one.</p>
         <p id="nextClear" data-testid="next-clear">Next clear visibility: —</p>
       </article>
+      <p class="share-route-link"><a class="btn ghost route-cta" href="/share" id="btnShareRoute" data-testid="share-card-route" data-i18n="shareCardCta">Share journey card</a></p>
       <div class="map-tools">
         <button type="button" class="chip on" id="togRain" data-testid="tog-rain" data-i18n="mapRain">Rain radar</button>
         <button type="button" class="chip on" id="togFog" data-testid="tog-fog" data-i18n="mapFog">Forecast samples</button>
@@ -341,12 +344,14 @@
         <button type="button" class="btn primary" id="btnPlan" data-testid="compare-departures" data-i18n="departCompare">Compare departure times</button>
       </div>
       <div class="plan-grid" id="plannerCards" data-testid="planner-cards"></div>
+      <p class="share-route-link"><a class="btn ghost route-cta" href="/share" id="btnSharePlanner" data-testid="share-card-planner" data-i18n="shareCardCta">Share journey card</a></p>
     </section>
 
     <nav class="pill-tabs" id="pillTabs" data-testid="pill-tabs">
       <button type="button" data-view="cockpit" data-testid="tab-cockpit" data-i18n="cockpit">Cockpit</button>
       <button type="button" data-view="route" data-testid="tab-route" data-i18n="routeTab">Route</button>
       <button type="button" data-view="planner" data-testid="tab-planner" data-i18n="planner">Planner</button>
+      <a href="/share" data-testid="tab-share" data-i18n="shareCardTab">Share</a>
     </nav>
 
     <div id="toast" class="toast hidden" role="status"></div>

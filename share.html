@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="google-site-verification" content="SzFfE4HTutb4m8DavqUH1b9DY9-WirBRvpdgAMt0JDQ" />
+    <meta name="google-site-verification" content="C8j1IMQNul5LTM-EijtcLEOZbebk_mgaPHedAntpj6Y" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta
+      name="description"
+      content="Make a RaahVue shareable journey card for an Indian road trip: route line, distance, departure and arrival, plus live fog, smoke and air-quality chips when official readings match. A Shenick Jain Product."
+    />
+    <link rel="canonical" href="https://raahvue.pages.dev/share" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RaahVue" />
+    <meta property="og:url" content="https://raahvue.pages.dev/share" />
+    <meta property="og:title" content="RaahVue shareable journey card · A Shenick Jain Product" />
+    <meta
+      property="og:description"
+      content="Turn a RaahVue route into a Stories or square image with the road line, times, distance, and live fog or air-quality chips when data is available."
+    />
+    <meta property="og:image" content="https://raahvue.pages.dev/og-share.jpg" />
+    <meta property="og:image:alt" content="RaahVue shareable journey card" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="RaahVue shareable journey card · A Shenick Jain Product" />
+    <meta
+      name="twitter:description"
+      content="Share a RaahVue road journey card with route details and live India fog and air-quality chips when available."
+    />
+    <meta name="twitter:image" content="https://raahvue.pages.dev/og-share.jpg" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="RaahVue" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>RaahVue shareable journey card · Fog, route and air-quality image · A Shenick Jain Product</title>
+  </head>
+  <body class="share-page" data-view="share">
+    <header class="chrome" id="chrome">
+      <div class="chrome-brand">
+        <strong>RaahVue</strong>
+      </div>
+      <nav class="desk-nav" aria-label="RaahVue">
+        <a href="/" data-testid="nav-home">Cockpit</a>
+        <a href="/#route" data-testid="nav-route">Route &amp; Map</a>
+        <a href="/#planner" data-testid="nav-planner">Planner</a>
+        <a href="/share" class="on" data-testid="nav-share" aria-current="page">Share card</a>
+      </nav>
+      <div class="chrome-tools">
+        <a class="chip" href="/#route" data-testid="share-route">Route</a>
+        <a class="chip" href="/" data-testid="share-home">Home</a>
+      </div>
+    </header>
+
+    <main class="share-main" data-testid="share-page">
+      <p class="eyebrow">Shareable journey card</p>
+      <h1>Road journey card</h1>
+      <p class="product-badge">A Shenick Jain Product</p>
+      <p class="share-lead">
+        One card for Stories (1080×1920) or a square post (1080×1080). Distance and times come from the routed forecast.
+        Fog, smoke and air-quality chips appear only when a live official reading matches the origin or destination.
+      </p>
+
+      <form class="share-form" id="shareForm">
+        <label>
+          <span>Origin</span>
+          <input id="shareOrigin" data-testid="share-origin" placeholder="e.g. Delhi" autocomplete="off" />
+        </label>
+        <label>
+          <span>Destination</span>
+          <input id="shareDest" data-testid="share-dest" placeholder="e.g. Agra" autocomplete="off" />
+        </label>
+        <label>
+          <span>Departure</span>
+          <input id="shareDepart" data-testid="share-depart" type="time" />
+        </label>
+        <button type="submit" class="btn primary" id="btnMakeCard" data-testid="make-card">Make journey card</button>
+      </form>
+      <p class="fine">Example routes — tap one to load it. Card numbers are never invented when a source is missing.</p>
+      <div class="preset-row" id="sharePresets" data-testid="share-presets"></div>
+
+      <div class="share-size" role="group" aria-label="Card size">
+        <button type="button" class="chip on" id="btnStory" data-testid="size-story" aria-pressed="true">Stories 1080×1920</button>
+        <button type="button" class="chip" id="btnSquare" data-testid="size-square" aria-pressed="false">Square 1080×1080</button>
+      </div>
+
+      <p id="shareStatus" class="share-status" data-testid="share-status" role="status">Choose a route to draw a card.</p>
+      <div class="share-preview-wrap">
+        <img id="sharePreview" data-testid="share-preview" alt="Journey card preview" hidden />
+        <canvas id="shareCanvas" class="share-canvas" width="1080" height="1920" aria-hidden="true"></canvas>
+      </div>
+      <div class="share-actions">
+        <button type="button" class="btn primary" id="btnShareCard" data-testid="share-card">Share</button>
+        <button type="button" class="btn ghost" id="btnDownloadCard" data-testid="download-card">Download</button>
+      </div>
+      <p class="fine">
+        Share uses the phone share sheet when the browser allows image sharing, including iPhone Safari to WhatsApp or Instagram.
+        If sharing is unavailable, Download saves the PNG.
+      </p>
+      <p class="fine">
+        Weather samples by Open-Meteo.com · Routing by OSRM · Fog/smoke from NOAA METAR via india-intel-worker ·
+        Air quality from CPCB PM2.5 via data.gov.in · Fire detections from NASA FIRMS.
+        Missing readings are omitted.
+      </p>
+      <p class="fine"><a href="/">Back to RaahVue</a> · raahvue.pages.dev</p>
+    </main>
+    <script type="module" src="/src/shareMain.ts"></script>
+  </body>
+</html>

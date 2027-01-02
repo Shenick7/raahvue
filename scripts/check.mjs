@@ -347,3 +347,98 @@ console.log("Camera, media, voice, and dashcam HUD checks passed");
   assert.equal(dayLabel("2027-01-03T09:00"), "3 Jan");
   console.log("Route sample density and planner day labels passed");
 }
+
+{
+  const { cityKey, matchMetar, matchAirQuality, matchNearbyFires, pm25Category, fogChipText } = await import("../src/suite/journeyIntel.ts");
+  const { addDuration, parseDepartParam, buildJourneyCardModel, sharePageUrl } = await import("../src/suite/journeyCardModel.ts");
+  assert.equal(cityKey("Bengaluru, Karnataka"), "bengaluru");
+  assert.equal(cityKey("Bangalore"), "bengaluru");
+  assert.equal(cityKey("New Delhi"), "delhi");
+  assert.equal(pm25Category(50), "Good");
+  assert.equal(pm25Category(260.8), "Poor");
+  assert.equal(pm25Category(401), "Severe");
+  const metar = [
+    { icao: "VIDP", iata: "DEL", city: "Delhi", state: "Delhi", tempC: 19, visibKm: 2.3, wxCode: "HZ", wxLabel: "Haze", severity: "moderate", observedAtIST: "02 Jan 2027, 13:00 IST" },
+    { icao: "VOBL", iata: "BLR", city: "Bengaluru", state: "Karnataka", tempC: 22, visibKm: 8, wxCode: "", wxLabel: "Clear / Fair", severity: "good", observedAtIST: "02 Jan 2027, 13:00 IST" },
+  ];
+  const delhiFog = matchMetar({ label: "Delhi", lat: 28.61, lon: 77.21 }, metar);
+  assert.ok(delhiFog);
+  assert.equal(delhiFog.iata, "DEL");
+  assert.equal(delhiFog.match, "city");
+  assert.match(fogChipText(delhiFog), /Haze 2.3 km/);
+  const amburFog = matchMetar({ label: "Ambur, Tamil Nadu", lat: 12.79, lon: 78.72 }, metar);
+  assert.equal(amburFog, null, "Ambur has no METAR city or nearby published airport in this fixture");
+  const nearBlr = matchMetar({ label: "My GPS", lat: 13.05, lon: 77.62 }, metar);
+  assert.ok(nearBlr);
+  assert.equal(nearBlr.match, "nearest-airport");
+  const aqiRows = [
+    { city: "Delhi", station: "A", last_update: "02-01-2027 12:00:00", latitude: "28.61", longitude: "77.23", pollutant_id: "PM2.5", avg_value: "200" },
+    { city: "Delhi", station: "B", last_update: "02-01-2027 12:00:00", latitude: "28.62", longitude: "77.22", pollutant_id: "PM2.5", avg_value: "300" },
+    { city: "Delhi", station: "A", last_update: "02-01-2027 12:00:00", latitude: "28.61", longitude: "77.23", pollutant_id: "PM10", avg_value: "180" },
+    { city: "Mysuru", station: "M", last_update: "02-01-2027 12:00:00", latitude: "12.30", longitude: "76.64", pollutant_id: "PM2.5", avg_value: "NA" },
+  ];
+  const delhiAir = matchAirQuality({ label: "Delhi", lat: 28.61, lon: 77.21 }, aqiRows);
+  assert.ok(delhiAir);
+  assert.equal(delhiAir.pm25, 250);
+  assert.equal(delhiAir.stationCount, 2);
+  assert.equal(delhiAir.category, "Poor");
+  assert.equal(matchAirQuality({ label: "Agra", lat: 27.18, lon: 78.01 }, aqiRows), null);
+  assert.equal(matchAirQuality({ label: "Mysuru", lat: 12.30, lon: 76.64 }, aqiRows), null, "NA PM2.5 is omitted");
+  const fires = matchNearbyFires({ lat: 28.61, lon: 77.21 }, [{ lat: 28.62, lon: 77.22, state: "Delhi" }, { lat: 12.9, lon: 77.6, state: "Karnataka" }]);
+  assert.ok(fires);
+  assert.equal(fires.count, 1);
+  assert.equal(matchNearbyFires({ lat: 8.5, lon: 76.9 }, [{ lat: 28.62, lon: 77.22, state: "Delhi" }]), null);
+  assert.deepEqual(parseDepartParam("05:30"), { hour: 5, minute: 30 });
+  assert.equal(parseDepartParam("25:00"), null);
+  assert.deepEqual(addDuration(23, 40, 50), { hour: 0, minute: 30, dayOffset: 1 });
+  assert.equal(addDuration(5, 0, 0), null);
+  const route = {
+    origin: { lat: 28.61, lon: 77.21, label: "Delhi" },
+    destination: { lat: 27.18, lon: 78.01, label: "Agra, Uttar Pradesh" },
+    distanceKm: 233.4,
+    durationMin: 210,
+    geometry: [],
+    segments: [
+      { km: 0, lat: 28.61, lon: 77.21, visibilityM: 1800, weatherCode: 1, precipitation: 0, humidity: 70, tempC: 18, dewC: 12, hours: [] },
+      { km: 80, lat: 28.1, lon: 77.5, visibilityM: 900, weatherCode: 45, precipitation: 0, humidity: 90, tempC: 16, dewC: 15, hours: [] },
+      { km: 160, lat: 27.6, lon: 77.8, visibilityM: 2400, weatherCode: 1, precipitation: 0, humidity: 60, tempC: 19, dewC: 11, hours: [] },
+      { km: 233, lat: 27.18, lon: 78.01, visibilityM: 3000, weatherCode: 1, precipitation: 0, humidity: 55, tempC: 20, dewC: 10, hours: [] },
+    ],
+    nextClearKm: 0,
+    nextClearLabel: "Clear ahead",
+    fallback: false,
+    weatherOffline: false,
+    utcOffsetSeconds: 19800,
+    timezone: "Asia/Kolkata",
+    fetchedAt: Date.now(),
+  };
+  const model = buildJourneyCardModel(route, {
+    origin: { fog: delhiFog, air: delhiAir, smoke: fires },
+    destination: { fog: null, air: null, smoke: null },
+    metar: { source: { name: "NOAA", url: "", licence: "", attribution: "Source: NOAA Aviation Weather Center (Public Domain)" }, status: "ok", stale: false, fetchedAtIST: "02 Jan 2027, 13:15 IST", sourceUpdatedAtIST: "02 Jan 2027, 13:00 IST", count: 2, data: metar },
+    aqi: { source: { name: "CPCB", url: "", licence: "", attribution: "Source: Central Pollution Control Board (CPCB) via data.gov.in (GODL-India)" }, status: "ok", stale: false, fetchedAtIST: "02 Jan 2027, 12:31 IST", sourceUpdatedAtIST: "02 Jan 2027, 12:00 IST", count: 4, data: aqiRows },
+    firms: { source: { name: "FIRMS", url: "", licence: "", attribution: "Source: NASA LANCE FIRMS (VIIRS NOAA-20 NRT)" }, status: "ok", stale: false, fetchedAtIST: "02 Jan 2027, 12:31 IST", sourceUpdatedAtIST: "02 Jan 2027, 02:27 IST", count: 2, data: [] },
+    errors: [],
+  }, { hour: 5, minute: 0 }, new Date("2027-01-02T07:51:00Z"));
+  assert.equal(model.distanceText, "233 km");
+  assert.equal(model.durationText, "210 min");
+  assert.equal(model.departText, "5:00 AM");
+  assert.equal(model.arriveText, "8:30 AM");
+  assert.ok(model.originChips.length >= 2);
+  assert.equal(model.destChips.length, 0);
+  assert.ok(model.attribution.some((line) => /NOAA/.test(line) && /13:00 IST/.test(line)));
+  assert.ok(model.notes.some((n) => /Agra/.test(n)));
+  const fallbackModel = buildJourneyCardModel({ ...route, fallback: true, distanceKm: null, durationMin: null }, null, { hour: 5, minute: 0 });
+  assert.equal(fallbackModel.distanceText, null);
+  assert.equal(fallbackModel.durationText, null);
+  assert.equal(fallbackModel.arriveText, null);
+  assert.equal(fallbackModel.stops.length, 2);
+  assert.match(sharePageUrl("Delhi", "Agra", "05:00"), /origin=Delhi/);
+  const html = (await import("node:fs")).readFileSync(new URL("../share.html", import.meta.url), "utf8");
+  assert.match(html, /og:title/);
+  assert.match(html, /raahvue.pages.dev\/share/);
+  assert.match(html, /google-site-verification/);
+  const sitemap = (await import("node:fs")).readFileSync(new URL("../public/sitemap.xml", import.meta.url), "utf8");
+  assert.match(sitemap, /https:\/\/raahvue.pages.dev\/share/);
+  console.log("Journey card matching, omitted chips, and share SEO checks passed");
+}
