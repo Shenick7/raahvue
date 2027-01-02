@@ -1,4 +1,10 @@
-import { cardSizePx, type CardChip, type CardSize, type JourneyCardModel } from "./journeyCardModel";
+import {
+  cardSizePx,
+  projectRoutePath,
+  type CardChip,
+  type CardSize,
+  type JourneyCardModel,
+} from "./journeyCardModel";
 
 const CYAN = "#38bdf8";
 const AMBER = "#f59e0b";
@@ -40,39 +46,94 @@ function roundRect(
   ctx.closePath();
 }
 
-function chipHeight(ctx: CanvasRenderingContext2D, chip: CardChip, w: number, story: boolean): number {
-  ctx.font = story ? "600 26px system-ui, sans-serif" : "600 22px system-ui, sans-serif";
-  const valueLines = wrapText(ctx, chip.value, w - 36);
-  return (story ? 36 : 30) + valueLines.length * (story ? 32 : 28) + 20;
-}
-
 function drawChip(
   ctx: CanvasRenderingContext2D,
   chip: CardChip,
   x: number,
   y: number,
   w: number,
+  h: number,
   story: boolean,
-): number {
-  const h = chipHeight(ctx, chip, w, story);
-  ctx.fillStyle = "rgba(56, 189, 248, 0.12)";
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+): void {
+  ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
   ctx.lineWidth = 2;
-  roundRect(ctx, x, y, w, h, 18);
+  roundRect(ctx, x, y, w, h, 20);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = CYAN;
-  ctx.font = story ? "700 20px system-ui, sans-serif" : "700 18px system-ui, sans-serif";
-  ctx.fillText(chip.label.toUpperCase(), x + 18, y + (story ? 32 : 28));
+  ctx.font = story ? "700 22px system-ui, sans-serif" : "700 16px system-ui, sans-serif";
+  ctx.fillText(chip.label.toUpperCase(), x + 20, y + (story ? 34 : 26));
   ctx.fillStyle = TEXT;
-  ctx.font = story ? "600 26px system-ui, sans-serif" : "600 22px system-ui, sans-serif";
-  wrapText(ctx, chip.value, w - 36).forEach((line, i) => {
-    ctx.fillText(line, x + 18, y + (story ? 68 : 58) + i * (story ? 32 : 28));
+  ctx.font = story ? "700 28px system-ui, sans-serif" : "700 20px system-ui, sans-serif";
+  wrapText(ctx, chip.value, w - 40).slice(0, 2).forEach((line, i) => {
+    ctx.fillText(line, x + 20, y + (story ? 72 : 52) + i * (story ? 32 : 24));
   });
-  return h;
 }
 
-function drawRouteLine(
+function drawMiniMap(
+  ctx: CanvasRenderingContext2D,
+  model: JourneyCardModel,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  story: boolean,
+): void {
+  ctx.fillStyle = "#06141c";
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+  ctx.lineWidth = 2;
+  roundRect(ctx, x, y, w, h, 24);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = MUTED;
+  ctx.font = story ? "600 20px system-ui, sans-serif" : "600 16px system-ui, sans-serif";
+  ctx.fillText(model.routePath.length ? "Route shape from OSRM road geometry" : "Route shape unavailable", x + 22, y + (story ? 34 : 26));
+
+  if (model.routePath.length < 2) {
+    ctx.fillStyle = MUTED;
+    ctx.font = story ? "500 24px system-ui, sans-serif" : "500 18px system-ui, sans-serif";
+    ctx.fillText("Road geometry was not available for this card.", x + 22, y + h / 2);
+    return;
+  }
+
+  const pts = projectRoutePath(model.routePath, { x, y: y + 28, w, h: h - 36 }, story ? 36 : 28);
+  if (pts.length < 2) return;
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
+  ctx.lineWidth = story ? 16 : 12;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.stroke();
+  ctx.strokeStyle = CYAN;
+  ctx.lineWidth = story ? 7 : 5;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.stroke();
+
+  const ends = [
+    { p: pts[0], label: model.origin },
+    { p: pts[pts.length - 1], label: model.destination },
+  ];
+  ends.forEach(({ p, label }) => {
+    ctx.fillStyle = AMBER;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, story ? 12 : 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = TEXT;
+    ctx.font = story ? "700 22px system-ui, sans-serif" : "700 16px system-ui, sans-serif";
+    const tw = ctx.measureText(label).width;
+    const lx = Math.min(Math.max(p.x + 16, x + 12), x + w - tw - 12);
+    const ly = Math.min(Math.max(p.y - 14, y + 52), y + h - 16);
+    ctx.fillText(label, lx, ly);
+  });
+}
+
+function drawStops(
   ctx: CanvasRenderingContext2D,
   model: JourneyCardModel,
   x: number,
@@ -81,64 +142,35 @@ function drawRouteLine(
   story: boolean,
 ): number {
   const stops = model.stops;
-  const lineY = y + 18;
+  const lineY = y + 16;
   ctx.strokeStyle = CYAN;
-  ctx.lineWidth = 8;
+  ctx.lineWidth = story ? 8 : 6;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(x + 18, lineY);
-  ctx.lineTo(x + w - 18, lineY);
+  ctx.moveTo(x + 16, lineY);
+  ctx.lineTo(x + w - 16, lineY);
   ctx.stroke();
-
-  const nameSize = story ? 28 : 22;
-  const detailSize = story ? 22 : 18;
   stops.forEach((stop, i) => {
     const t = stops.length === 1 ? 0.5 : i / (stops.length - 1);
-    const cx = x + 18 + t * (w - 36);
+    const cx = x + 16 + t * (w - 32);
     const end = i === 0 || i === stops.length - 1;
     ctx.fillStyle = end ? AMBER : CYAN;
     ctx.beginPath();
-    ctx.arc(cx, lineY, end ? 14 : 10, 0, Math.PI * 2);
+    ctx.arc(cx, lineY, end ? (story ? 13 : 10) : story ? 9 : 7, 0, Math.PI * 2);
     ctx.fill();
     ctx.textAlign = i === 0 ? "left" : i === stops.length - 1 ? "right" : "center";
     const labelX = i === 0 ? x : i === stops.length - 1 ? x + w : cx;
     ctx.fillStyle = TEXT;
-    ctx.font = `700 ${nameSize}px system-ui, sans-serif`;
-    ctx.fillText(stop.name, labelX, lineY + (story ? 52 : 44));
+    ctx.font = story ? "700 26px system-ui, sans-serif" : "700 18px system-ui, sans-serif";
+    ctx.fillText(stop.name, labelX, lineY + (story ? 46 : 36));
     if (stop.detail) {
       ctx.fillStyle = MUTED;
-      ctx.font = `500 ${detailSize}px system-ui, sans-serif`;
-      ctx.fillText(stop.detail, labelX, lineY + (story ? 82 : 68));
+      ctx.font = story ? "500 20px system-ui, sans-serif" : "500 15px system-ui, sans-serif";
+      ctx.fillText(stop.detail, labelX, lineY + (story ? 72 : 56));
     }
   });
   ctx.textAlign = "left";
-  return story ? 118 : 96;
-}
-
-function drawSide(
-  ctx: CanvasRenderingContext2D,
-  title: string,
-  chips: CardChip[],
-  x: number,
-  top: number,
-  colW: number,
-  story: boolean,
-): number {
-  ctx.fillStyle = AMBER;
-  ctx.font = story ? "700 26px system-ui, sans-serif" : "700 22px system-ui, sans-serif";
-  ctx.fillText(title, x, top);
-  let cy = top + (story ? 18 : 14);
-  if (!chips.length) {
-    ctx.fillStyle = MUTED;
-    ctx.font = story ? "500 22px system-ui, sans-serif" : "500 20px system-ui, sans-serif";
-    ctx.fillText("No matching live chip", x, cy + 32);
-    return cy + 48 - top;
-  }
-  chips.forEach((chip) => {
-    cy += story ? 16 : 12;
-    cy += drawChip(ctx, chip, x, cy, colW, story);
-  });
-  return cy - top;
+  return story ? 108 : 84;
 }
 
 export function drawJourneyCard(
@@ -152,7 +184,7 @@ export function drawJourneyCard(
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("2D canvas unavailable");
   const story = size === "story";
-  const pad = story ? 64 : 48;
+  const pad = story ? 56 : 40;
 
   const bg = ctx.createLinearGradient(0, 0, 0, height);
   bg.addColorStop(0, "#041018");
@@ -163,87 +195,135 @@ export function drawJourneyCard(
 
   ctx.fillStyle = "rgba(56, 189, 248, 0.08)";
   ctx.beginPath();
-  ctx.ellipse(width * 0.2, height * 0.12, 280, 180, 0, 0, Math.PI * 2);
+  ctx.ellipse(width * 0.18, height * 0.1, 300, 190, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = "rgba(245, 158, 11, 0.07)";
   ctx.beginPath();
-  ctx.ellipse(width * 0.85, height * 0.2, 240, 160, 0, 0, Math.PI * 2);
+  ctx.ellipse(width * 0.86, height * 0.16, 250, 170, 0, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.fillStyle = CYAN;
-  ctx.font = "700 28px system-ui, sans-serif";
-  ctx.fillText("RAAHVUE", pad, pad + 8);
+  ctx.font = story ? "700 30px system-ui, sans-serif" : "700 24px system-ui, sans-serif";
+  ctx.fillText("RAAHVUE", pad, pad + 6);
   ctx.fillStyle = MUTED;
-  ctx.font = "600 20px system-ui, sans-serif";
-  ctx.fillText("A Shenick Jain Product", pad, pad + 38);
+  ctx.font = story ? "600 22px system-ui, sans-serif" : "600 18px system-ui, sans-serif";
+  ctx.fillText("A Shenick Jain Product", pad, pad + (story ? 38 : 32));
 
   ctx.fillStyle = TEXT;
-  ctx.font = story ? "800 68px system-ui, sans-serif" : "800 48px system-ui, sans-serif";
+  ctx.font = story ? "800 78px system-ui, sans-serif" : "800 46px system-ui, sans-serif";
   const titleLines = wrapText(ctx, model.title, width - pad * 2);
-  let y = pad + (story ? 128 : 96);
+  let y = pad + (story ? 128 : 86);
   titleLines.slice(0, 2).forEach((line) => {
     ctx.fillText(line, pad, y);
-    y += story ? 78 : 56;
+    y += story ? 86 : 52;
   });
 
   ctx.fillStyle = MUTED;
-  ctx.font = "600 24px system-ui, sans-serif";
+  ctx.font = story ? "600 26px system-ui, sans-serif" : "600 20px system-ui, sans-serif";
   ctx.fillText("Road journey card", pad, y);
-  y += story ? 40 : 28;
+  y += story ? 28 : 18;
 
-  const stats = [
-    model.distanceText,
-    model.durationText,
-    model.departText && `Dep ${model.departText}`,
-    model.arriveText && `Arr ${model.arriveText}`,
-  ].filter((v): v is string => !!v);
-  if (stats.length) {
-    ctx.fillStyle = PANEL;
-    roundRect(ctx, pad, y, width - pad * 2, story ? 92 : 72, 20);
-    ctx.fill();
-    ctx.fillStyle = TEXT;
-    ctx.font = story ? "700 30px system-ui, sans-serif" : "700 24px system-ui, sans-serif";
-    ctx.fillText(stats.join("   ·   "), pad + 24, y + (story ? 58 : 46));
-    y += story ? 128 : 96;
+  const tiles = [
+    model.distanceText ? { label: "Distance", value: model.distanceText } : null,
+    model.durationText ? { label: "Duration", value: model.durationText } : null,
+    model.departText ? { label: "Depart", value: model.departText } : null,
+    model.arriveText ? { label: "Arrive", value: model.arriveText } : null,
+  ].filter((v): v is { label: string; value: string } => !!v);
+  if (tiles.length) {
+    const gap = 12;
+    const tileW = (width - pad * 2 - gap * (tiles.length - 1)) / tiles.length;
+    const tileH = story ? 118 : 78;
+    tiles.forEach((tile, i) => {
+      const tx = pad + i * (tileW + gap);
+      ctx.fillStyle = PANEL;
+      roundRect(ctx, tx, y, tileW, tileH, 18);
+      ctx.fill();
+      ctx.fillStyle = MUTED;
+      ctx.font = story ? "700 18px system-ui, sans-serif" : "700 14px system-ui, sans-serif";
+      ctx.fillText(tile.label.toUpperCase(), tx + 16, y + (story ? 34 : 24));
+      ctx.fillStyle = TEXT;
+      ctx.font = story ? "800 34px system-ui, sans-serif" : "800 24px system-ui, sans-serif";
+      ctx.fillText(tile.value, tx + 16, y + (story ? 82 : 56));
+    });
+    y += tileH + (story ? 24 : 16);
   }
 
-  y += drawRouteLine(ctx, model, pad, y, width - pad * 2, story);
-  y += story ? 28 : 16;
+  ctx.font = "500 18px system-ui, sans-serif";
+  const attrLines = model.attribution.flatMap((line) => wrapText(ctx, line, width - pad * 2));
+  const ctaH = story ? 128 : 84;
+  const footerH = ctaH + 18 + attrLines.length * (story ? 24 : 20) + (story ? 36 : 28);
+  const bottom = height - pad;
+  const contentBottom = bottom - footerH;
 
-  const colW = (width - pad * 2 - 24) / 2;
-  const leftH = drawSide(ctx, model.origin, model.originChips, pad, y, colW, story);
-  const rightH = drawSide(ctx, model.destination, model.destChips, pad + colW + 24, y, colW, story);
-  y += Math.max(leftH, rightH) + (story ? 40 : 20);
+  const chips: CardChip[] = [
+    ...model.originChips.map((chip) => ({ label: `${model.origin} · ${chip.label}`, value: chip.value })),
+    ...model.destChips.map((chip) => ({ label: `${model.destination} · ${chip.label}`, value: chip.value })),
+  ];
+  const chipCols = 2;
+  const chipGap = story ? 16 : 10;
+  const chipW = (width - pad * 2 - chipGap) / chipCols;
+  const chipH = story ? 118 : 78;
+  const chipRows = Math.max(1, Math.ceil(Math.max(chips.length, 1) / chipCols));
+  const chipsBlock = (story ? 36 : 26) + chipRows * chipH + (chipRows - 1) * chipGap;
+  const stopsH = story ? 108 : 84;
+  const notesH = story && model.notes.length ? Math.min(3, model.notes.length) * 28 + 8 : 0;
+  const mapH = Math.max(story ? 280 : 150, contentBottom - y - stopsH - chipsBlock - notesH - (story ? 28 : 16));
 
-  if (model.notes.length && story) {
+  drawMiniMap(ctx, model, pad, y, width - pad * 2, mapH, story);
+  y += mapH + (story ? 18 : 10);
+  y += drawStops(ctx, model, pad, y, width - pad * 2, story);
+  y += story ? 10 : 12;
+
+  ctx.fillStyle = CYAN;
+  ctx.font = story ? "700 22px system-ui, sans-serif" : "700 16px system-ui, sans-serif";
+  ctx.fillText("LIVE READINGS", pad, y + (story ? 22 : 16));
+  y += story ? 34 : 24;
+  if (!chips.length) {
+    ctx.fillStyle = MUTED;
+    ctx.font = story ? "500 24px system-ui, sans-serif" : "500 18px system-ui, sans-serif";
+    ctx.fillText("No matching live fog, smoke or air-quality chip.", pad, y + 28);
+    y += chipH;
+  } else {
+    chips.forEach((chip, i) => {
+      const col = i % chipCols;
+      const row = Math.floor(i / chipCols);
+      drawChip(ctx, chip, pad + col * (chipW + chipGap), y + row * (chipH + chipGap), chipW, chipH, story);
+    });
+    y += chipRows * chipH + (chipRows - 1) * chipGap;
+  }
+
+  if (story && model.notes.length) {
+    y += 16;
     ctx.fillStyle = AMBER;
-    ctx.font = "500 22px system-ui, sans-serif";
+    ctx.font = "500 20px system-ui, sans-serif";
     model.notes.slice(0, 3).forEach((note) => {
-      wrapText(ctx, note, width - pad * 2).slice(0, 2).forEach((line) => {
-        ctx.fillText(line, pad, y);
-        y += 28;
+      wrapText(ctx, note, width - pad * 2).slice(0, 1).forEach((line) => {
+        ctx.fillText(line, pad, y + 18);
+        y += 26;
       });
     });
   }
 
-  const attr = model.attribution;
-  ctx.font = "500 18px system-ui, sans-serif";
-  const attrLines = attr.flatMap((line) => wrapText(ctx, line, width - pad * 2));
-  const footerBlock = 56 + attrLines.length * 24;
-  let ay = height - pad - footerBlock + 8;
+  const ctaY = bottom - attrLines.length * (story ? 24 : 20) - (story ? 28 : 22) - ctaH;
+  ctx.fillStyle = CYAN;
+  roundRect(ctx, pad, ctaY, width - pad * 2, ctaH, 22);
+  ctx.fill();
+  ctx.fillStyle = "#001018";
+  ctx.font = story ? "700 26px system-ui, sans-serif" : "700 18px system-ui, sans-serif";
+  ctx.fillText("Plan yours at", pad + 28, ctaY + (story ? 48 : 32));
+  ctx.font = story ? "800 44px system-ui, sans-serif" : "800 28px system-ui, sans-serif";
+  ctx.fillText("raahvue.pages.dev", pad + 28, ctaY + (story ? 98 : 64));
+
+  let ay = ctaY + ctaH + (story ? 28 : 20);
   ctx.fillStyle = MUTED;
+  ctx.font = story ? "500 18px system-ui, sans-serif" : "500 14px system-ui, sans-serif";
   attrLines.forEach((line) => {
     ctx.fillText(line, pad, ay);
-    ay += 24;
+    ay += story ? 24 : 20;
   });
-  ctx.fillStyle = TEXT;
-  ctx.font = "700 24px system-ui, sans-serif";
-  ctx.fillText(model.shareUrl, pad, height - pad);
   ctx.fillStyle = MUTED;
-  ctx.font = "500 18px system-ui, sans-serif";
-  ctx.textAlign = "right";
-  ctx.fillText(`Card drawn ${model.generatedAtIST}`, width - pad, height - pad);
-  ctx.textAlign = "left";
+  ctx.font = story ? "500 16px system-ui, sans-serif" : "500 13px system-ui, sans-serif";
+  ctx.fillText(`Card drawn ${model.generatedAtIST}`, pad, bottom);
 }
 
 export async function canvasPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {

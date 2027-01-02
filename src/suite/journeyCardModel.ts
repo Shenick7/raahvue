@@ -23,6 +23,11 @@ export interface CardChip {
   value: string;
 }
 
+export interface RouteLonLat {
+  lon: number;
+  lat: number;
+}
+
 export interface JourneyCardModel {
   title: string;
   origin: string;
@@ -39,6 +44,52 @@ export interface JourneyCardModel {
   generatedAtIST: string;
   shareUrl: string;
   fallback: boolean;
+  /** Actual OSRM polyline as [lon, lat] pairs. Empty when routing fell back. */
+  routePath: RouteLonLat[];
+}
+
+export function routePathFromGeometry(geometry: [number, number][], fallback: boolean): RouteLonLat[] {
+  if (fallback || geometry.length < 2) return [];
+  const path: RouteLonLat[] = [];
+  for (const pair of geometry) {
+    const lon = pair[0];
+    const lat = pair[1];
+    if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
+    path.push({ lon, lat });
+  }
+  return path.length >= 2 ? path : [];
+}
+
+export function projectRoutePath(
+  path: RouteLonLat[],
+  box: { x: number; y: number; w: number; h: number },
+  pad = 28,
+): { x: number; y: number }[] {
+  if (path.length < 2) return [];
+  let minLon = Infinity;
+  let maxLon = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  for (const p of path) {
+    minLon = Math.min(minLon, p.lon);
+    maxLon = Math.max(maxLon, p.lon);
+    minLat = Math.min(minLat, p.lat);
+    maxLat = Math.max(maxLat, p.lat);
+  }
+  const midLat = ((minLat + maxLat) / 2) * (Math.PI / 180);
+  const lonSpan = Math.max((maxLon - minLon) * Math.cos(midLat), 0.0001);
+  const latSpan = Math.max(maxLat - minLat, 0.0001);
+  const innerW = Math.max(1, box.w - pad * 2);
+  const innerH = Math.max(1, box.h - pad * 2);
+  const scale = Math.min(innerW / lonSpan, innerH / latSpan);
+  const drawW = lonSpan * scale;
+  const drawH = latSpan * scale;
+  const ox = box.x + pad + (innerW - drawW) / 2;
+  const oy = box.y + pad + (innerH - drawH) / 2;
+  return path.map((p) => ({
+    x: ox + (p.lon - minLon) * Math.cos(midLat) * scale,
+    y: oy + (maxLat - p.lat) * scale,
+  }));
 }
 
 export function sharePageUrl(origin: string, destination: string, depart?: string): string {
@@ -212,6 +263,7 @@ export function buildJourneyCardModel(
     generatedAtIST: formatIstStamp(now),
     shareUrl: "raahvue.pages.dev",
     fallback: route.fallback,
+    routePath: routePathFromGeometry(route.geometry, route.fallback),
   };
 }
 

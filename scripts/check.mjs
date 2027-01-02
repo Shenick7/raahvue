@@ -397,7 +397,7 @@ console.log("Camera, media, voice, and dashcam HUD checks passed");
     destination: { lat: 27.18, lon: 78.01, label: "Agra, Uttar Pradesh" },
     distanceKm: 233.4,
     durationMin: 210,
-    geometry: [],
+    geometry: [[77.21, 28.61], [77.4, 28.3], [77.7, 27.9], [78.01, 27.18]],
     segments: [
       { km: 0, lat: 28.61, lon: 77.21, visibilityM: 1800, weatherCode: 1, precipitation: 0, humidity: 70, tempC: 18, dewC: 12, hours: [] },
       { km: 80, lat: 28.1, lon: 77.5, visibilityM: 900, weatherCode: 45, precipitation: 0, humidity: 90, tempC: 16, dewC: 15, hours: [] },
@@ -433,6 +433,12 @@ console.log("Camera, media, voice, and dashcam HUD checks passed");
   assert.equal(fallbackModel.durationText, null);
   assert.equal(fallbackModel.arriveText, null);
   assert.equal(fallbackModel.stops.length, 2);
+  assert.equal(model.routePath.length, 4);
+  assert.equal(fallbackModel.routePath.length, 0, "fallback corridor is not drawn as OSRM geometry");
+  const { projectRoutePath } = await import("../src/suite/journeyCardModel.ts");
+  const projected = projectRoutePath(model.routePath, { x: 0, y: 0, w: 400, h: 300 });
+  assert.equal(projected.length, 4);
+  assert.ok(projected[0].y < projected[3].y, "north-up projection keeps Delhi above Agra");
   assert.match(sharePageUrl("Delhi", "Agra", "05:00"), /origin=Delhi/);
   const html = (await import("node:fs")).readFileSync(new URL("../share.html", import.meta.url), "utf8");
   assert.match(html, /og:title/);
