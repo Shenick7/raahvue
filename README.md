@@ -17,6 +17,7 @@ On-device camera contrast filters and route weather. Filters cannot recover obje
 - Phone bottom thumb dock and glanceable telemetry, plus a desktop side rail
 - Branding: RaahVue — A Shenick Jain Product
 - Three views: Cockpit, Route & Map, and Planner
+- Shareable journey card at `/share`: Stories 1080×1920 and square 1080×1080 PNGs with the route line, real distance/times when routing succeeds, and live fog/smoke/air-quality chips only when india-intel-worker readings match. Share uses the Web Share API, with Download as fallback.
 - Route weather for example route presets (route inputs start empty), hourly fog forecast samples on the forecast map, and departure comparison; planner percentages are shares of route forecast samples, not probabilities
 - Dashcam recording with burned-in time, speed, image status, and RAAHVUE overlay
 - English UI plus installable PWA

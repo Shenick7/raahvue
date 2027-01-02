@@ -65,7 +65,10 @@ export class SuiteController {
       this.paintEmptyRoute(true);
     }
     this.paintFogCard();
-    this.setView("cockpit");
+    const hash = location.hash.replace("#", "");
+    if (hash === "route" || hash === "planner") this.setView(hash);
+    else this.setView("cockpit");
+    this.syncShareLinks();
   }
 
   setView(view: AppView): void {
@@ -289,6 +292,7 @@ export class SuiteController {
       if (id !== this.forecastId) return;
       this.intel = result;
       this.paintRoute(result);
+      this.syncShareLinks();
       this.paintFogCard();
       if (!result.weatherOffline && !result.fallback) this.announceRoute(result);
       this.map?.drawRoute(result);
@@ -475,6 +479,18 @@ export class SuiteController {
     if (this.lastSpokenKm != null && Math.abs(this.lastSpokenKm - fog.km) < 1) return;
     this.lastSpokenKm = fog.km;
     this.hooks.voice.speak(routeAheadPhrase(Math.max(1, fog.km)));
+  }
+
+  private syncShareLinks(): void {
+    const origin = this.intel?.queryOrigin || this.intel?.origin.label || "";
+    const dest = this.intel?.queryDestination || this.intel?.destination.label || "";
+    const href =
+      origin && dest
+        ? `/share?origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(dest)}`
+        : "/share";
+    document.querySelectorAll<HTMLAnchorElement>("#btnShareRoute, #btnSharePlanner, #btnShareLand, [data-testid=nav-share], [data-testid=tab-share]").forEach((a) => {
+      a.href = href;
+    });
   }
 
   private syncOnline(): void {

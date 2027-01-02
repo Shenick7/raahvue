@@ -24,9 +24,15 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (!FILES.length || request.method !== "GET" || url.origin !== self.location.origin) return;
   if (request.mode === "navigate") {
-    event.respondWith(fetch(request).catch(async () =>
-      (await caches.match("/index.html", { cacheName: CACHE })) || Response.error()
-    ));
+    event.respondWith(fetch(request).catch(async () => {
+      const path = url.pathname;
+      if (path === "/share" || path === "/share.html") {
+        return (await caches.match("/share.html", { cacheName: CACHE }))
+          || (await caches.match("/index.html", { cacheName: CACHE }))
+          || Response.error();
+      }
+      return (await caches.match("/index.html", { cacheName: CACHE })) || Response.error();
+    }));
   } else if (FILES.includes(url.pathname)) {
     // Match by path so module scripts with crossorigin still hit the
     // precache after an offline reload. Matching the full Request can
